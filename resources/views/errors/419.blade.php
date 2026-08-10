@@ -1,0 +1,5 @@
+@extends('errors.layout')
+@section('code', '419')
+@section('title', 'La sesión venció')
+@section('message', 'La página permaneció abierta demasiado tiempo y el código de seguridad expiró.')
+@section('detail', 'Vuelva a iniciar sesión y repita la operación. Sus datos permanecen protegidos.')

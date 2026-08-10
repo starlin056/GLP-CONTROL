@@ -1,0 +1,5 @@
+@extends('errors.layout')
+@section('code', $exception->getStatusCode())
+@section('title', 'Servicio no disponible')
+@section('message', 'El servidor encontró una condición inesperada y no pudo completar la solicitud.')
+@section('detail', 'Inténtelo nuevamente más tarde o contacte al soporte técnico si el problema continúa.')

@@ -1,0 +1,5 @@
+@extends('errors.layout')
+@section('code', '404')
+@section('title', 'Página no encontrada')
+@section('message', 'La dirección solicitada no existe, fue movida o ya no está disponible.')
+@section('detail', 'Revise la dirección o regrese al panel para continuar trabajando en el sistema.')

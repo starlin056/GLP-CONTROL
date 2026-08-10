@@ -1,0 +1,5 @@
+@extends('errors.layout')
+@section('code', $exception->getStatusCode())
+@section('title', 'No se pudo procesar la solicitud')
+@section('message', 'La solicitud no es válida o su cuenta no tiene permiso para realizar esta operación.')
+@section('detail', 'Regrese al panel y verifique la información antes de intentarlo nuevamente.')

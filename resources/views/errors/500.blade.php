@@ -1,0 +1,5 @@
+@extends('errors.layout')
+@section('code', '500')
+@section('title', 'Ocurrió un error interno')
+@section('message', 'El sistema no pudo completar la operación por una condición inesperada.')
+@section('detail', 'Inténtelo nuevamente. Si el problema continúa, comuníquese con el soporte técnico indicando qué operación estaba realizando.')

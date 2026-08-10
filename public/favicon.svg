@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title desc">
+  <title id="title">GLP Control</title>
+  <desc id="desc">Cilindro de GLP en color esmeralda sobre fondo azul oscuro</desc>
+  <rect width="64" height="64" rx="16" fill="#020617"/>
+  <rect x="20" y="17" width="24" height="35" rx="8" fill="#34d399"/>
+  <rect x="26" y="11" width="12" height="8" rx="2" fill="#34d399"/>
+  <path d="M29 11V7h6v4" fill="none" stroke="#34d399" stroke-width="3" stroke-linecap="round"/>
+  <path d="M24 28h16M24 36h16" stroke="#020617" stroke-width="3" stroke-linecap="round" opacity=".8"/>
+  <text x="32" y="46" text-anchor="middle" font-family="Arial,sans-serif" font-size="8" font-weight="900" fill="#020617">LPG</text>
+</svg>

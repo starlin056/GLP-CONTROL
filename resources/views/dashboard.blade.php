@@ -1,0 +1,40 @@
+@extends('layouts.app')
+
+@section('title', 'Panel principal · GLP Control')
+@section('heading', 'Panel principal')
+
+@section('content')
+@php
+    $theoreticalValue = (float) $theoretical;
+    $capacity = (float) ($tank?->operational_capacity_gallons ?? 0);
+    $level = $capacity > 0 ? max(0, min(100, ($theoreticalValue / $capacity) * 100)) : 0;
+    $physical = $reading ? (float) $reading->volume_gallons : null;
+    $difference = $reading ? (float) ($reading->difference_gallons ?? ($physical - $theoreticalValue)) : null;
+    $reserve = (float) ($tank?->minimum_reserve_gallons ?? 0);
+    $saleable = max(0, $theoreticalValue - $reserve);
+    $atReserve = $theoreticalValue <= $reserve;
+    $nearReserve = !$atReserve && $reserve > 0 && $theoreticalValue <= ($reserve * 1.25);
+@endphp
+
+<style nonce="{{ $cspNonce ?? '' }}">#dashboard-tank-level { height: {{ round($level, 4) }}%; }</style>
+
+<div class="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><p class="text-xs font-bold uppercase tracking-widest text-blue-600">Operación actual</p><h1 class="mt-1 text-3xl font-black">Resumen de {{ $station?->name ?? 'la estación' }}</h1></div><a class="rounded-xl bg-blue-600 px-4 py-3 text-center text-sm font-bold text-white" href="{{ route('sales.index') }}">+ Nueva venta</a></div>
+
+@if($atReserve)
+<div class="mb-6 flex flex-col justify-between gap-4 rounded-2xl border border-red-300 bg-red-50 p-5 text-red-900 sm:flex-row sm:items-center"><div><p class="font-black">Alerta de compra: inventario en reserva</p><p class="mt-1 text-sm">Inventario {{ number_format($theoreticalValue,4) }} gal · Reserva {{ number_format($reserve,4) }} gal. Registre una nueva compra.</p></div><a href="{{ route('inventory.index') }}" class="rounded-xl bg-red-700 px-4 py-2.5 text-center text-sm font-bold text-white">Ver y configurar reserva</a></div>
+@elseif($nearReserve)
+<div class="mb-6 flex flex-col justify-between gap-4 rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-900 sm:flex-row sm:items-center"><div><p class="font-black">Inventario próximo a la reserva</p><p class="mt-1 text-sm">Quedan {{ number_format($saleable,4) }} galones disponibles para vender. Programe la compra.</p></div><a href="{{ route('purchases.index') }}" class="rounded-xl bg-amber-700 px-4 py-2.5 text-center text-sm font-bold text-white">Registrar compra</a></div>
+@endif
+
+<div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <article class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p class="text-sm text-slate-500">Ventas de hoy</p><p class="mt-2 text-2xl font-black">RD$ {{ number_format($todaySalesTotal,2) }}</p><p class="text-xs text-slate-500">{{ $todaySalesCount }} operaciones · {{ number_format($todaySalesGallons,4) }} galones</p></article>
+    <article class="rounded-2xl border border-blue-200 bg-blue-50 p-5"><p class="text-sm text-blue-700">Inventario actual</p><p class="mt-2 text-2xl font-black text-blue-950">{{ number_format($theoreticalValue, 2) }} gal</p><p class="text-xs text-blue-700">Actualizado con compras, ventas y ajustes</p></article>
+    <article class="rounded-2xl border border-emerald-200 bg-emerald-50 p-5"><p class="text-sm text-emerald-700">Última lectura física</p><p class="mt-2 text-2xl font-black text-emerald-950">{{ $physical !== null ? number_format($physical, 2).' gal' : 'Sin inspección' }}</p><p class="text-xs text-emerald-700">{{ $reading ? $reading->measured_at->format('d/m/Y H:i') : 'Registre cuando haga la ronda' }}</p></article>
+    <article class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p class="text-sm text-slate-500">Diferencia conciliada</p><p class="mt-2 text-2xl font-black {{ $difference !== null && $difference < 0 ? 'text-red-600' : '' }}">{{ $difference !== null ? number_format($difference, 2).' gal' : 'Pendiente' }}</p><p class="text-xs text-slate-400">Lectura física menos inventario registrado</p></article>
+</div>
+
+<div class="mt-6 grid gap-6 xl:grid-cols-[1.4fr_1fr]">
+    <section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"><div class="flex items-start justify-between"><div><h2 class="text-lg font-black">Tanque principal</h2><p class="mt-1 text-sm text-slate-500">{{ $tank?->code ?? 'Sin configurar' }} · Capacidad {{ number_format($capacity, 0) }} gal</p></div><span class="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">Actualizado por operaciones</span></div><div class="relative mx-auto mt-12 max-w-2xl px-7 pb-10"><div class="absolute bottom-0 left-[24%] h-9 w-12 rounded-b-lg bg-slate-500"></div><div class="absolute bottom-0 right-[24%] h-9 w-12 rounded-b-lg bg-slate-500"></div><div class="relative h-52 overflow-hidden rounded-[6rem] border-[9px] border-slate-500 bg-gradient-to-b from-slate-200 via-slate-300 to-slate-400 shadow-[inset_0_8px_18px_rgba(15,23,42,.3)]"><div id="dashboard-tank-level" class="absolute bottom-0 left-0 right-0 bg-gradient-to-b from-emerald-300 via-emerald-500 to-emerald-800 transition-all"></div><div class="absolute inset-0 flex flex-col items-center justify-center text-white drop-shadow-lg"><span class="text-4xl font-black">{{ number_format($level, 1) }}%</span><span class="text-xl font-black">{{ number_format($theoreticalValue, 2) }} gal</span><span class="text-xs font-bold uppercase tracking-widest">inventario actual</span></div></div></div><p class="text-center text-xs text-slate-400">Nivel actual según las compras recibidas, ventas y ajustes registrados.</p><div class="mt-5 text-center"><a class="inline-block rounded-xl bg-blue-50 px-4 py-2.5 text-sm font-bold text-blue-700" href="{{ route('inventory.index') }}">Ver inventario y conciliación →</a></div></section>
+    <section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"><h2 class="text-lg font-black">Dispensadores</h2><div class="mt-4 space-y-3">@forelse ($tank?->dispensers ?? [] as $dispenser)<div class="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-3"><span class="font-semibold">{{ $dispenser->code }}</span><span class="rounded-full bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-700">{{ ucfirst($dispenser->status) }}</span></div>@empty<p class="text-sm text-slate-500">No hay dispensadores configurados.</p>@endforelse</div></section>
+</div>
+@endsection

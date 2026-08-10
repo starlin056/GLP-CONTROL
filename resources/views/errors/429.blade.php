@@ -1,0 +1,5 @@
+@extends('errors.layout')
+@section('code', '429')
+@section('title', 'Demasiados intentos')
+@section('message', 'El sistema recibió varias solicitudes en muy poco tiempo y activó una protección temporal.')
+@section('detail', 'Espere un momento antes de intentarlo nuevamente. Esto ayuda a proteger las cuentas y operaciones críticas.')

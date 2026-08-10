@@ -1,0 +1,5 @@
+@extends('errors.layout')
+@section('code', '503')
+@section('title', 'Sistema temporalmente no disponible')
+@section('message', 'GLP Control se encuentra en mantenimiento o el servicio está iniciándose.')
+@section('detail', 'Espere unos minutos y vuelva a cargar la página. No es necesario repetir operaciones que ya fueron confirmadas.')

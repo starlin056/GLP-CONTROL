@@ -1,0 +1,75 @@
+@import 'tailwindcss';
+
+@layer components {
+    .nav-link { @apply flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-slate-400 transition hover:bg-white/10 hover:text-white; }
+    .nav-active { @apply bg-blue-600 text-white shadow-lg shadow-blue-950/30; }
+    .nav-icon { @apply grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-white/5 text-base text-slate-300; }
+    .nav-active .nav-icon { @apply bg-white/15 text-white; }
+    #supplier-modal > div { background: linear-gradient(135deg, #ffffff 0%, #fffafa 58%, #fee2e2 100%); }
+    #supplier-modal form label { display: block; color: #334155; font-size: .875rem; font-weight: 700; line-height: 1.25rem; }
+    #supplier-modal form input, #supplier-modal form textarea { display: block; background-color: #ffffff; border: 1px solid #cbd5e1; color: #0f172a; transition: border-color .15s, box-shadow .15s; }
+    #supplier-modal form input:focus, #supplier-modal form textarea:focus { border-color: #ef4444; box-shadow: 0 0 0 3px rgb(239 68 68 / .14); outline: none; }
+    #supplier-modal form input::placeholder, #supplier-modal form textarea::placeholder { color: #94a3b8; font-weight: 400; }
+    #supplier-modal .border-b { background-color: rgb(255 255 255 / .82); }
+    .company-tab { color: #64748b; }
+    .company-tab:hover { background: #eff6ff; color: #1d4ed8; }
+    .company-tab-active { background: #2563eb; color: #ffffff; box-shadow: 0 4px 10px rgb(37 99 235 / .2); }
+    form input:not([type='hidden']):not([type='checkbox']):not([type='radio']), form select, form textarea { @apply rounded-xl border border-slate-300 bg-white text-slate-900 shadow-sm transition; }
+    form input:not([type='hidden']):not([type='checkbox']):not([type='radio']):focus, form select:focus, form textarea:focus { @apply border-blue-500 bg-white ring-2 ring-blue-100 outline-none; }
+    form input:not([type='hidden']):not([type='checkbox']):not([type='radio'])::placeholder, form textarea::placeholder { @apply text-slate-400; }
+    form label { @apply block text-sm font-semibold leading-5 text-slate-700; }
+    form label > input:not([type='hidden']):not([type='checkbox']):not([type='radio']), form label > select, form label > textarea { @apply mt-2 w-full px-3 py-2.5; }
+    form input[type='file'] { @apply cursor-pointer bg-slate-50 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-blue-50 file:px-3 file:py-2 file:font-semibold file:text-blue-700; }
+}
+
+/* Escritorio: el sidebar y el contenido tienen desplazamientos independientes. */
+@media (min-width: 1280px) {
+    html:has(body.app-layout), body.app-layout { height: 100%; overflow: hidden; }
+    body.app-layout > .min-h-screen.xl\:flex { height: 100vh; min-height: 0; overflow: hidden; }
+    body.app-layout > .min-h-screen.xl\:flex > aside { height: 100vh; min-height: 0; position: sticky; top: 0; }
+    body.app-layout > .min-h-screen.xl\:flex > div.min-w-0 { height: 100vh; min-height: 0; overflow-y: auto; overflow-x: hidden; scroll-behavior: smooth; }
+    body.app-layout > .min-h-screen.xl\:flex > div.min-w-0::-webkit-scrollbar { width: 9px; }
+    body.app-layout > .min-h-screen.xl\:flex > div.min-w-0::-webkit-scrollbar-track { background: #f8fafc; }
+    body.app-layout > .min-h-screen.xl\:flex > div.min-w-0::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; border: 2px solid #f8fafc; }
+}
+
+@media print {
+    html:has(body.app-layout), body.app-layout,
+    body.app-layout > .min-h-screen.xl\:flex,
+    body.app-layout > .min-h-screen.xl\:flex > div.min-w-0 {
+        height: auto !important;
+        min-height: 0 !important;
+        overflow: visible !important;
+    }
+
+    body.app-layout > .min-h-screen.xl\:flex { display: block !important; }
+}
+
+#sidebar.is-dragging { transition: none; }
+#sidebar-overlay.is-visible { opacity: 1; pointer-events: auto; }
+body.sidebar-drawer-open { overflow: hidden; }
+
+@media (prefers-reduced-motion: reduce) {
+    #sidebar, #sidebar-overlay { transition-duration: .01ms !important; }
+}
+
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+@source '../../storage/framework/views/*.php';
+@source '../**/*.blade.php';
+@source '../**/*.js';
+
+/* Ajustes de operación en teléfonos: lectura cómoda, desplazamiento horizontal
+   controlado para tablas y objetivos táctiles accesibles. */
+@media (max-width: 639px) {
+    body.app-layout main { padding: .75rem !important; }
+    body.app-layout main h1 { font-size: 1.65rem; line-height: 1.15; }
+    body.app-layout main h2 { line-height: 1.2; }
+    body.app-layout button, body.app-layout a:not(.nav-link) { min-height: 44px; }
+    body.app-layout .overflow-x-auto { max-width: 100%; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+    body.app-layout input, body.app-layout select, body.app-layout textarea { font-size: 16px; }
+}
+
+@theme {
+    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
+        'Segoe UI Symbol', 'Noto Color Emoji';
+}

@@ -1,0 +1,6 @@
+@extends('layouts.master')
+@section('title','Panel Master · GLP Control') @section('heading','Panel general')
+@section('content')
+<div class="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">@foreach([['Empresas',$companies],['Empresas activas',$activeCompanies],['Usuarios licenciados',$users],['Licencias activas',$activeLicenses]] as [$label,$value])<article class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"><p class="text-xs font-bold uppercase tracking-widest text-slate-400">{{ $label }}</p><p class="mt-3 text-4xl font-black text-slate-950">{{ $value }}</p></article>@endforeach</div>
+<section class="mt-7 rounded-2xl border border-slate-200 bg-white shadow-sm"><div class="border-b border-slate-100 p-6"><h2 class="font-black">Licencias que vencen en 30 días</h2></div><div class="divide-y divide-slate-100">@forelse($expiringLicenses as $license)<div class="flex items-center justify-between p-5"><div><p class="font-bold">{{ $license->company->trade_name ?: $license->company->legal_name }}</p><p class="text-sm text-slate-500">{{ $license->name }}</p></div><span class="rounded-full bg-amber-50 px-3 py-1 text-sm font-bold text-amber-700">{{ $license->ends_at->format('d/m/Y H:i') }}</span></div>@empty<p class="p-6 text-sm text-slate-500">No hay vencimientos próximos.</p>@endforelse</div></section>
+@endsection
