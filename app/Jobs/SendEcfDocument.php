@@ -3,10 +3,14 @@
 namespace App\Jobs;
 
 use App\Models\EcfDocument;
+use App\Models\EcfStatusLog;
+use App\Services\EcfPayloadBuilder;
 use App\Services\MSellerEcfService;
+use App\Services\ZarelaFactEcfService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
@@ -17,132 +21,163 @@ class SendEcfDocument implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    public int $tries = 2;
+    public int $tries = 3;
     public int $timeout = 60;
 
-    public function __construct(public int $ecfDocumentId) {}
+    public function __construct(
+        public int $ecfDocumentId,
+        public ?int $customTimeout = null
+    ) {}
 
-    public function handle(MSellerEcfService $mseller): void
-    {
-        $ecf = EcfDocument::with(['invoice.fiscalAuthorization', 'sale.station.company'])->findOrFail($this->ecfDocumentId);
-        if (in_array($ecf->status, ['accepted', 'rejected'], true)) return;
+    public function handle(
+        MSellerEcfService $mseller,
+        ZarelaFactEcfService $zarelaFact,
+        EcfPayloadBuilder $builder
+    ): void {
+        $ecf = EcfDocument::with([
+            'company',
+            'invoice.items',
+            'invoice.fiscalAuthorization',
+            'invoice.referenceInvoice',
+            'invoice.company',
+            'sale.station.company',
+        ])->findOrFail($this->ecfDocumentId);
 
-        $payload = $this->payload($ecf);
-        $ecf->update(['document_payload' => $payload, 'status' => 'validating']);
+        if ($ecf->isFinalStatus()) {
+            return;
+        }
+
+        $company = $ecf->company ?: $ecf->sale?->station?->company ?: $ecf->invoice?->company;
+        if (! $ecf->company_id && $company) {
+            $ecf->company_id = $company->id;
+        }
+
+        $payload = $builder->build($ecf);
+        $previousStatus = $ecf->status;
+        $ecf->update([
+            'company_id' => $ecf->company_id,
+            'document_payload' => $payload,
+            'status' => 'validating',
+            'attempts_count' => (int) $ecf->attempts_count + 1,
+        ]);
+
+        $isZarelaFact = (bool) config('services.zarelafact.enabled')
+            && config('services.zarelafact.provider') === 'zarelafact';
+        $providerName = $isZarelaFact ? 'ZarelaFact' : 'MSeller';
 
         try {
-            if (config('services.mseller.validate_before_send', true)) {
-                $validation = $mseller->validateDocument($payload);
+            $validateBeforeSend = $isZarelaFact
+                ? (bool) config('services.zarelafact.validate_before_send', true)
+                : (bool) config('services.mseller.validate_before_send', false);
+
+            if ($validateBeforeSend) {
+                $validation = $isZarelaFact
+                    ? $zarelaFact->validateDocument($payload, $company)
+                    : $mseller->validateDocument($payload, $company, $ecf->environment ?: null);
+
                 $ecf->update(['validation_response' => $validation]);
-                if (($validation['valid'] ?? false) !== true) {
-                    $this->reject($ecf, (string) ($validation['message'] ?? 'MSeller no validó el documento.'));
+                if (array_key_exists('valid', $validation) && ($validation['valid'] ?? false) !== true) {
+                    $this->reject($ecf, (string) ($validation['message'] ?? "{$providerName} no validó el documento."));
+
                     return;
                 }
             }
 
-            $response = $mseller->sendDocument($payload);
+            $response = $isZarelaFact
+                ? $zarelaFact->sendDocument($payload, $company)
+                : $mseller->sendDocument($payload, $company, false, $this->customTimeout, $ecf->environment ?: null);
+
+            $printing = $response['result']['printing'] ?? $response['printing'] ?? [];
+            $rawStatus = (string) ($response['status'] ?? $response['estado'] ?? 'En Cola');
+            $mapped = MSellerEcfService::normalizeStatus($rawStatus);
+
             $ecf->update([
-                'status' => 'received',
-                'encf' => $response['ecf'] ?? $ecf->encf,
-                'internal_track_id' => $response['internalTrackId'] ?? null,
-                'security_code' => $response['securityCode'] ?? null,
-                'qr_url' => $response['qr_url'] ?? null,
+                'status' => $mapped['is_final'] ? $mapped['status'] : 'received',
+                'mseller_status' => $mapped['mseller_status'],
+                'encf' => $response['ecf'] ?? $response['eNcf'] ?? $response['encf'] ?? $ecf->encf,
+                'request_id' => $response['result']['documentId'] ?? $response['documentId'] ?? $response['id'] ?? $response['correlationId'] ?? null,
+                'internal_track_id' => $response['result']['internalTrackId'] ?? $response['internalTrackId'] ?? $response['trackId'] ?? $response['documentId'] ?? null,
+                'security_code' => $printing['securityCode'] ?? $response['securityCode'] ?? $response['codigoSeguridad'] ?? $ecf->security_code,
+                'qr_url' => $printing['qrUrl'] ?? $response['qr_url'] ?? $response['qrUrl'] ?? $response['qr'] ?? $response['qrCode'] ?? $ecf->qr_url,
+                'signed_date' => $printing['signedDate'] ?? $response['signedDate'] ?? $response['fechaHoraFirma'] ?? $ecf->signed_date,
                 'response_payload' => $response,
                 'sent_at' => now(),
+                'accepted_at' => in_array($mapped['status'], ['accepted', 'accepted_conditional'], true) ? now() : $ecf->accepted_at,
+                'is_contingency' => false,
                 'last_error' => null,
             ]);
+
+            if ($ecf->invoice && $ecf->invoice->is_contingency) {
+                $ecf->invoice->update(['is_contingency' => false, 'contingency_type' => null]);
+            }
+
+            EcfStatusLog::create([
+                'company_id' => $company?->id,
+                'ecf_document_id' => $ecf->id,
+                'encf' => $ecf->encf,
+                'event_type' => 'SUBMITTED',
+                'from_status' => $previousStatus,
+                'to_status' => $ecf->status,
+                'mseller_status' => $ecf->mseller_status,
+                'payload' => [
+                    'provider' => $providerName,
+                    'internalTrackId' => $ecf->internal_track_id,
+                    'securityCode' => $ecf->security_code,
+                ],
+            ]);
+
+            if ($isZarelaFact && filled($ecf->fresh()->request_id)) {
+                SyncEcfDocument::dispatch($ecf->id)->delay(now()->addSeconds(30));
+            } elseif (! $isZarelaFact && ! $ecf->isFinalStatus() && config('queue.default') !== 'sync') {
+                SyncEcfDocument::dispatch($ecf->id)->delay(now()->addSeconds(30));
+            }
+        } catch (ConnectionException $exception) {
+            // Decreto 587-24: Contingencia por falta de conectividad (ventana de 72 horas para transmitir)
+            $deadline = $ecf->contingency_deadline_at ?: now()->addHours(72);
+            $ecf->update([
+                'status' => 'contingency_connectivity',
+                'mseller_status' => 'Contingencia Conectividad (72h)',
+                'is_contingency' => true,
+                'contingency_deadline_at' => $deadline,
+                'last_error' => 'Sin conectividad temporal con el proveedor fiscal. Encolado para retransmisión automática (plazo 72h): '.$exception->getMessage(),
+            ]);
+            if ($ecf->invoice) {
+                $ecf->invoice->update([
+                    'is_contingency' => true,
+                    'contingency_type' => 'connectivity_72h',
+                ]);
+            }
+
+            EcfStatusLog::create([
+                'company_id' => $company?->id,
+                'ecf_document_id' => $ecf->id,
+                'encf' => $ecf->encf,
+                'event_type' => 'CONTINGENCY_CONNECTIVITY',
+                'from_status' => $previousStatus,
+                'to_status' => 'contingency_connectivity',
+                'mseller_status' => 'Contingencia Conectividad (72h)',
+                'payload' => ['deadline' => $deadline->toIso8601String(), 'error' => $exception->getMessage()],
+            ]);
         } catch (ValidationException $exception) {
-            $this->reject($ecf, collect($exception->errors())->flatten()->first() ?: 'MSeller rechazó el documento.');
+            $this->reject($ecf, collect($exception->errors())->flatten()->first() ?: "{$providerName} rechazó el documento.");
         } catch (Throwable $exception) {
-            $ecf->update(['status' => 'error', 'last_error' => $exception->getMessage()]);
-            Log::error('MSeller e-CF submission failed', ['ecf_document_id' => $ecf->id, 'exception' => $exception]);
+            $ecf->update(['status' => 'error', 'mseller_status' => 'Error', 'last_error' => $exception->getMessage()]);
+            Log::error('e-CF submission failed', [
+                'ecf_document_id' => $ecf->id,
+                'provider' => $providerName,
+                'exception' => $exception,
+            ]);
             throw $exception;
         }
     }
 
-    private function payload(EcfDocument $ecf): array
-    {
-        $invoice = $ecf->invoice;
-        $sale = $ecf->sale;
-        $company = $sale?->station?->company;
-        $tax = (float) $invoice->tax;
-        $subtotal = (float) $invoice->subtotal;
-        $total = (float) $invoice->total;
-        $type = (string) $invoice->document_type;
-        $typeCode = substr($type, -2);
-        $customerTaxId = $invoice->customer_tax_id ?: '00000000000';
-        $customerName = $invoice->customer_name ?: 'Consumidor Final';
-        $itemTaxed = $tax > 0;
-
-        $idDoc = [
-            'TipoeCF' => $typeCode,
-            'eNCF' => $invoice->ncf,
-            'IndicadorEnvioDiferido' => '0',
-            'IndicadorMontoGravado' => $itemTaxed ? '1' : '0',
-            'TipoIngresos' => '05',
-            'TipoPago' => '1',
-            'TotalPaginas' => 1,
-        ];
-        if ($invoice->fiscalAuthorization?->valid_until) {
-            $idDoc['FechaVencimientoSecuencia'] = $invoice->fiscalAuthorization->valid_until->format('d-m-Y');
-        }
-
-        $payload = [
-            'ECF' => [
-                'Encabezado' => [
-                    'Version' => '1.0',
-                    'IdDoc' => $idDoc,
-                    'Emisor' => [
-                        'RNCEmisor' => preg_replace('/\D+/', '', (string) $company?->tax_id),
-                        'RazonSocialEmisor' => $company?->legal_name,
-                        'NombreComercial' => $company?->trade_name,
-                        'DireccionEmisor' => $company?->address ?: $sale?->station?->address,
-                        'FechaEmision' => $invoice->issued_at->format('d-m-Y'),
-                    ],
-                    'Comprador' => [
-                        'RNCComprador' => $customerTaxId,
-                        'RazonSocialComprador' => $customerName,
-                    ],
-                    'Totales' => [
-                        'MontoGravadoTotal' => $itemTaxed ? $subtotal : 0,
-                        'MontoGravadoI1' => $itemTaxed ? $subtotal : 0,
-                        'MontoExento' => $itemTaxed ? 0 : $subtotal,
-                        'ITBIS1' => $itemTaxed ? (float) $sale->tax_rate : 0,
-                        'TotalITBIS' => $tax,
-                        'TotalITBIS1' => $tax,
-                        'MontoTotal' => $total,
-                        'MontoNoFacturable' => 0,
-                    ],
-                ],
-                'DetallesItems' => [
-                    'Item' => [[
-                        'NumeroLinea' => '1',
-                        'IndicadorFacturacion' => $itemTaxed ? '1' : '4',
-                        'NombreItem' => 'GLP',
-                        'IndicadorBienoServicio' => '1',
-                        'CantidadItem' => (float) $sale->gallons,
-                        'UnidadMedida' => '43',
-                        'PrecioUnitarioItem' => (float) $sale->unit_price,
-                        'MontoItem' => $total,
-                    ]],
-                ],
-                'FechaHoraFirma' => '',
-            ],
-        ];
-
-        return array_replace_recursive($payload, $typeCode === '32' ? [] : [
-            'ECF' => ['Paginacion' => ['Pagina' => [[
-                'PaginaNo' => 1,
-                'NoLineaDesde' => 1,
-                'NoLineaHasta' => 1,
-                'MontoSubtotalPagina' => $total,
-                'SubtotalItbisPagina' => $tax,
-            ]]]],
-        ]);
-    }
-
     private function reject(EcfDocument $ecf, string $message): void
     {
-        $ecf->update(['status' => 'rejected', 'rejected_at' => now(), 'last_error' => $message]);
+        $ecf->update([
+            'status' => 'rejected',
+            'mseller_status' => 'Rechazado',
+            'rejected_at' => now(),
+            'last_error' => $message,
+        ]);
     }
 }

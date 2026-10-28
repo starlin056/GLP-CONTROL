@@ -12,6 +12,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -42,6 +43,7 @@ class PaymentCheckoutWorkflowTest extends TestCase
             ->assertSee(route('legal.security'))
             ->assertDontSee('name="payment_method" value="cardnet"', false);
 
+        $this->fakeActiveRnc('132000001', 'Cliente GLP SRL', 'Cliente GLP');
         $this->post(route('checkout.store', $plan), [
             'customer_name' => 'Cliente Prueba',
             'customer_email' => 'cliente@example.com',
@@ -94,6 +96,7 @@ class PaymentCheckoutWorkflowTest extends TestCase
             'must_change_password' => false,
         ]);
 
+        $this->fakeActiveRnc('132000009', 'Nueva Empresa GLP SRL', 'Nueva GLP');
         $this->post(route('checkout.store', $plan), [
             'customer_name' => 'Administradora Cliente',
             'customer_email' => 'admin@cliente.test',
@@ -176,6 +179,28 @@ class PaymentCheckoutWorkflowTest extends TestCase
         $this->assertDatabaseCount('licenses', 1);
     }
 
+    public function test_public_checkout_rejects_random_identity_and_an_unknown_rnc(): void
+    {
+        $plan = CommercialPlan::where('code', 'esencial')->firstOrFail();
+        Http::fake([
+            'rnc.megaplus.com.do/*' => Http::response(['error' => true, 'mensaje' => 'No encontrado'], 404),
+        ]);
+
+        $this->post(route('checkout.store', $plan), [
+            'customer_name' => 'juan',
+            'customer_email' => 'scscscscscs@gmail.com',
+            'customer_phone' => 'scscscsc',
+            'company_legal_name' => 'scssccscsc',
+            'company_trade_name' => 'scscssc',
+            'company_tax_id' => 'scscsccssssssssss',
+            'station_name' => 'Estación principal',
+            'payment_method' => 'bank_transfer',
+            'terms' => '1',
+        ])->assertSessionHasErrors(['customer_name', 'customer_email', 'customer_phone', 'company_tax_id', 'company_trade_name']);
+
+        $this->assertDatabaseCount('checkout_orders', 0);
+    }
+
     public function test_master_payment_settings_encrypt_sensitive_bank_data(): void
     {
         $master = User::factory()->create([
@@ -216,5 +241,18 @@ class PaymentCheckoutWorkflowTest extends TestCase
             ->assertHeader('X-Frame-Options', 'DENY')
             ->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
             ->assertHeader('Content-Security-Policy');
+    }
+
+    private function fakeActiveRnc(string $rnc, string $legalName, string $tradeName = ''): void
+    {
+        Http::fake([
+            'rnc.megaplus.com.do/*' => Http::response([
+                'error' => false,
+                'nombre_razon_social' => $legalName,
+                'nombre_comercial' => $tradeName,
+                'estado' => 'ACTIVO',
+                'rnc_consultado' => $rnc,
+            ], 200),
+        ]);
     }
 }

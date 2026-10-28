@@ -72,6 +72,11 @@ class SalesCashWorkflowTest extends TestCase
         $this->assertDatabaseHas('inventory_movements', ['type' => 'sale', 'quantity_gallons' => -10]);
         $this->assertDatabaseHas('cash_movements', ['type' => 'sale', 'direction' => 'in', 'amount' => 1000]);
 
+        $this->actingAs($user)->get(route('cash.index'))
+            ->assertOk()
+            ->assertSeeText('Montos calculados por el sistema')
+            ->assertSee('name="counted_payments[cash]"', false);
+
         $closingReadings = $dispensers->mapWithKeys(fn ($dispenser) => [$dispenser->id => $dispenser->id === $dispensers->first()->id ? 10 : 0])->all();
         $this->actingAs($user)->post(route('cash.submit-close', $shift), [
             'counted_payments' => ['cash' => 1500],
@@ -82,6 +87,7 @@ class SalesCashWorkflowTest extends TestCase
         $shift->refresh();
         $this->assertSame('pending_approval', $shift->status);
         $this->assertSame('1500.00', $shift->expected_cash);
+        $this->assertSame('1500.00', $shift->counted_cash);
         $this->assertSame('0.00', $shift->cash_difference);
         $this->assertSame('0.0000', $shift->readings()->where('dispenser_id', $dispensers->first()->id)->firstOrFail()->difference_gallons);
         $this->actingAs($user)->get(route('cash.index'))->assertOk();
@@ -158,8 +164,13 @@ class SalesCashWorkflowTest extends TestCase
         $this->assertSame('200', (string) $shift->expected_payment_totals['card']);
         $this->assertSame('1000', (string) $shift->expected_payment_totals['bonogas']);
         $this->assertArrayNotHasKey('verifone', $shift->expected_payment_totals);
+        $this->assertSame('100', (string) $shift->counted_payment_totals['cash']);
+        $this->assertSame('200', (string) $shift->counted_payment_totals['card']);
+        $this->assertSame('1000', (string) $shift->counted_payment_totals['bonogas']);
         $this->assertSame('500', (string) $shift->counted_payment_totals['transfer']);
+        $this->assertSame('300', (string) $shift->counted_payment_totals['cheque']);
         $this->assertSame('0', (string) $shift->payment_differences['cheque']);
+        $this->assertSame('0', (string) $shift->payment_differences['cash']);
         $this->assertSame('2100.00', $shift->expected_reconciliation_total);
         $this->assertSame('2100.00', $shift->counted_reconciliation_total);
         $this->assertSame('0.00', $shift->reconciliation_difference);
@@ -404,6 +415,53 @@ class SalesCashWorkflowTest extends TestCase
         ])->assertSessionHasErrors('operational_capacity_gallons');
 
         $this->assertSame('2000.0000', $tank->fresh()->operational_capacity_gallons);
+    }
+
+    public function test_submitted_cash_count_changes_the_difference(): void
+    {
+        [$user, , , $dispensers] = $this->operationalSetup();
+        $this->actingAs($user)->post(route('cash.open'), [
+            'opening_cash' => 500,
+            'readings' => $dispensers->mapWithKeys(fn ($dispenser) => [$dispenser->id => 0])->all(),
+        ])->assertRedirect();
+        $shift = CashShift::firstOrFail();
+        $this->actingAs($user)->post(route('sales.store'), [
+            'cash_shift_id' => $shift->id,
+            'dispenser_id' => $dispensers->first()->id,
+            'operator_id' => $user->id,
+            'quantity_mode' => 'gallons',
+            'gallons' => 10,
+            'payment_method' => 'cash',
+            'amount_received' => 1100,
+            'document_type' => 'E32',
+            'customer_name' => 'Consumidor final',
+        ])->assertRedirect();
+
+        $this->actingAs($user)->post(route('cash.submit-close', $shift), [
+            'counted_payments' => ['cash' => 1400],
+            'readings' => $dispensers->mapWithKeys(fn ($dispenser) => [$dispenser->id => $dispenser->id === $dispensers->first()->id ? 10 : 0])->all(),
+        ])->assertRedirect();
+
+        $shift->refresh();
+        $this->assertSame('1500.00', $shift->expected_cash);
+        $this->assertSame('1400.00', $shift->counted_cash);
+        $this->assertSame('-100.00', $shift->cash_difference);
+    }
+
+    public function test_sales_history_table_is_limited_and_searchable(): void
+    {
+        [$user] = $this->operationalSetup();
+
+        $this->actingAs($user)->get(route('sales.index'))
+            ->assertOk()
+            ->assertSee('Ventas recientes')
+            ->assertSee('8 por página')
+            ->assertSee('name="search"', false)
+            ->assertSee('No hay ventas con ese criterio.');
+
+        $this->actingAs($user)->get(route('sales.index', ['search' => 'NO-EXISTE']))
+            ->assertOk()
+            ->assertSee('Sin resultados.');
     }
 
     private function operationalSetup(): array

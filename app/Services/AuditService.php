@@ -35,6 +35,10 @@ class AuditService
                 ->first();
             $payload['previous_hash'] = $previous?->integrity_hash;
             $payload['integrity_hash'] = $this->calculateIntegrityHash($payload);
+            $targetCompanyId = $metadata['target_company_id'] ?? null;
+            if ($targetCompanyId) {
+                $payload['target_company_id'] = (int) $targetCompanyId;
+            }
 
             return AuditLog::create($payload);
         }, 3);

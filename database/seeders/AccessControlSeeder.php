@@ -22,6 +22,8 @@ class AccessControlSeeder extends Seeder
                     'name' => $definition['name'], 'group_name' => $definition['group'],
                     'route_name' => $definition['route'], 'icon' => $definition['icon'],
                     'sort_order' => $definition['sort'], 'active' => true,
+                    'kind' => $definition['kind'] ?? 'commercial',
+                    'is_required' => (bool) ($definition['required'] ?? false),
                 ]);
 
                 foreach (config("access.permissions.$key", []) as $action => $name) {
@@ -41,6 +43,25 @@ class AccessControlSeeder extends Seeder
                     ? $allPermissionIds
                     : Permission::whereIn('key', $definition['permissions'] ?? [])->pluck('id')->all();
                 $role->permissions()->sync($ids);
+            }
+
+            foreach (config('access.modules') as $key => $definition) {
+                $module = SystemModule::where('key', $key)->first();
+                if (! $module) {
+                    continue;
+                }
+                \Illuminate\Support\Facades\DB::table('system_module_dependencies')->where('system_module_id', $module->id)->delete();
+                foreach ($definition['dependencies'] ?? [] as $dependencyKey) {
+                    $dependency = SystemModule::where('key', $dependencyKey)->first();
+                    if ($dependency) {
+                        \Illuminate\Support\Facades\DB::table('system_module_dependencies')->insert([
+                            'system_module_id' => $module->id,
+                            'depends_on_system_module_id' => $dependency->id,
+                            'created_at' => now(),
+                            'updated_at' => now(),
+                        ]);
+                    }
+                }
             }
 
             User::whereNull('role_id')->where('is_master', false)->each(function (User $user): void {

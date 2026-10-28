@@ -9,7 +9,7 @@ class PaymentSetting extends Model
 {
     protected $fillable = [
         'bank_transfer_enabled', 'bank_name', 'account_holder', 'account_type',
-        'account_number', 'identity', 'instructions', 'cardnet_requested',
+        'account_number', 'identity', 'phone', 'email', 'instructions', 'cardnet_requested',
         'cardnet_status', 'cardnet_notes', 'updated_by',
     ];
 

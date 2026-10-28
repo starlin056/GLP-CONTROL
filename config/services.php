@@ -36,7 +36,7 @@ return [
     ],
 
     'rnc_lookup' => [
-        'base_url' => env('RNC_LOOKUP_BASE_URL', 'https://api-dgii.dominicantechnology.com'),
+        'base_url' => env('RNC_LOOKUP_BASE_URL', 'https://rnc.megaplus.com.do'),
         'timeout' => (int) env('RNC_LOOKUP_TIMEOUT', 5),
         'cache_days' => (int) env('RNC_LOOKUP_CACHE_DAYS', 30),
         'enforce_verification' => filter_var(env('RNC_LOOKUP_ENFORCE_VERIFICATION', true), FILTER_VALIDATE_BOOLEAN),
@@ -48,9 +48,23 @@ return [
         'email' => env('MSELLER_EMAIL'),
         'password' => env('MSELLER_PASSWORD'),
         'api_key' => env('MSELLER_API_KEY'),
+        'webhook_secret' => env('MSELLER_WEBHOOK_SECRET'),
         'timeout' => (int) env('MSELLER_TIMEOUT', 15),
-        'enabled' => filter_var(env('MSELLER_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
-        'validate_before_send' => filter_var(env('MSELLER_VALIDATE_BEFORE_SEND', true), FILTER_VALIDATE_BOOLEAN),
+        'pos_sync_timeout' => (int) env('MSELLER_POS_SYNC_TIMEOUT', 6),
+        'enabled' => filter_var(env('MSELLER_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
+        'validate_before_send' => filter_var(env('MSELLER_VALIDATE_BEFORE_SEND', false), FILTER_VALIDATE_BOOLEAN),
+    ],
+
+    'zarelafact' => [
+        'provider' => env('ECF_PROVIDER', 'mseller'),
+        'enabled' => filter_var(env('ZARELAFACT_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
+        'environment' => env('ZARELAFACT_ENVIRONMENT', 'testecf'),
+        'base_url' => env('ZARELAFACT_BASE_URL', 'https://api.zarelafact.com/partner/v1'),
+        'partner_key' => env('ZARELAFACT_PARTNER_KEY'),
+        'fiscal_account_id' => env('ZARELAFACT_FISCAL_ACCOUNT_ID'),
+        'browser_origin' => env('ZARELAFACT_BROWSER_ORIGIN', env('APP_URL', 'http://localhost')),
+        'timeout' => (int) env('ZARELAFACT_TIMEOUT', 20),
+        'validate_before_send' => filter_var(env('ZARELAFACT_VALIDATE_BEFORE_SEND', true), FILTER_VALIDATE_BOOLEAN),
     ],
 
 ];

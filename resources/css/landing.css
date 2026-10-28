@@ -1,0 +1,109 @@
+@import "@fontsource-variable/plus-jakarta-sans";
+
+.lp {
+    font-family: "Plus Jakarta Sans Variable", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+    background: #f8fafc;
+    color: #0f172a;
+}
+
+.lp-hero {
+    background:
+        radial-gradient(960px 520px at 95% -5%, rgba(37, 99, 235, .38), transparent 60%),
+        radial-gradient(740px 460px at 0% 105%, rgba(16, 185, 129, .24), transparent 55%),
+        linear-gradient(180deg, #020617 0%, #071426 100%);
+}
+
+.lp-spotlight {
+    background:
+        radial-gradient(760px 380px at 100% 0%, rgba(37, 99, 235, .32), transparent 62%),
+        radial-gradient(640px 360px at 0% 100%, rgba(16, 185, 129, .22), transparent 58%),
+        #020617;
+}
+
+.lp-shell {
+    box-shadow:
+        0 30px 80px rgba(2, 6, 23, .55),
+        0 0 0 1px rgba(255, 255, 255, .1);
+}
+
+.lp summary {
+    list-style: none;
+}
+
+.lp summary::-webkit-details-marker {
+    display: none;
+}
+
+.lp-faq summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.lp-faq summary::after {
+    content: "+";
+    display: inline-grid;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    flex-shrink: 0;
+    border-radius: 9999px;
+    background: #eff6ff;
+    color: #2563eb;
+    font-size: 1.15rem;
+    font-weight: 800;
+    line-height: 1;
+    transition: background-color .15s ease, color .15s ease;
+}
+
+.lp-faq details[open] summary::after {
+    content: "–";
+    background: #2563eb;
+    color: #ffffff;
+}
+
+.lp-ticker {
+    -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 2rem, #000 calc(100% - 2rem), transparent 100%);
+    mask-image: linear-gradient(90deg, transparent 0%, #000 2rem, #000 calc(100% - 2rem), transparent 100%);
+}
+
+.lp-ticker-track {
+    display: flex;
+    width: max-content;
+    will-change: transform;
+    animation: lp-ticker-glide 34s linear infinite;
+}
+
+.lp-ticker:hover .lp-ticker-track {
+    animation-play-state: paused;
+}
+
+.lp-ticker-group {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+}
+
+.lp-ticker-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.65rem;
+    padding-right: 2.25rem;
+    flex-shrink: 0;
+}
+
+@keyframes lp-ticker-glide {
+    0% {
+        transform: translate3d(0, 0, 0);
+    }
+    100% {
+        transform: translate3d(-50%, 0, 0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html.lp {
+        scroll-behavior: auto;
+    }
+}

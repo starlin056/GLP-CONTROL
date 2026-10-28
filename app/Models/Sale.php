@@ -10,8 +10,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Sale extends Model
 {
     protected $fillable = [
-        'station_id', 'tank_id', 'cash_shift_id', 'dispenser_id', 'operator_id', 'cashier_id',
-        'invoice_id', 'sale_number', 'gallons', 'unit_price', 'subtotal', 'tax_rate', 'tax',
+        'station_id', 'tank_id', 'cash_shift_id', 'dispenser_id', 'operator_id', 'cashier_id', 'customer_id',
+        'invoice_id', 'sale_number', 'idempotency_key', 'gallons', 'unit_price', 'subtotal', 'tax_rate', 'tax',
         'total', 'cost_per_gallon', 'total_cost', 'payment_method', 'payment_reference', 'amount_received',
         'change_due', 'customer_name', 'customer_tax_id', 'customer_type', 'status', 'sold_at', 'voided_at',
         'customer_tax_profile_id', 'customer_address', 'customer_trade_name', 'customer_tax_status',
@@ -35,6 +35,8 @@ class Sale extends Model
     public function dispenser(): BelongsTo { return $this->belongsTo(Dispenser::class); }
     public function operator(): BelongsTo { return $this->belongsTo(User::class, 'operator_id'); }
     public function cashier(): BelongsTo { return $this->belongsTo(User::class, 'cashier_id'); }
+    public function customer(): BelongsTo { return $this->belongsTo(Customer::class); }
+    public function items(): HasMany { return $this->hasMany(SaleItem::class); }
     public function invoice(): BelongsTo { return $this->belongsTo(Invoice::class); }
     public function voider(): BelongsTo { return $this->belongsTo(User::class, 'voided_by'); }
     public function cashMovements(): MorphMany { return $this->morphMany(CashMovement::class, 'reference'); }

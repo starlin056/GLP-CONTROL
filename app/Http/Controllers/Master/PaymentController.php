@@ -28,9 +28,11 @@ class PaymentController extends Controller
         return view('master.payments.index', [
             'orders' => $query->paginate(20)->withQueryString(),
             'stats' => [
+                'pending_payment' => CheckoutOrder::where('status', 'pending_payment')->count(),
                 'pending_review' => CheckoutOrder::where('status', 'pending_review')->count(),
                 'activated' => CheckoutOrder::where('status', 'activated')->count(),
                 'rejected' => CheckoutOrder::where('status', 'payment_rejected')->count(),
+                'cancelled' => CheckoutOrder::where('status', 'cancelled')->count(),
                 'incidents' => CheckoutOrder::whereIn('status', ['refunded', 'disputed', 'reversed'])->count(),
                 'total_paid' => CheckoutOrder::where('status', 'activated')->sum('total'),
             ],
@@ -139,6 +141,66 @@ class PaymentController extends Controller
         return redirect()->route('master.payments.show', $checkoutOrder)->with('status', 'Transferencia rechazada. El cliente puede enviar un nuevo comprobante.');
     }
 
+    public function cancel(Request $request, CheckoutOrder $checkoutOrder, CheckoutNotificationService $notifications, AuditService $audit)
+    {
+        $data = $request->validate([
+            'admin_password' => ['required', 'string', 'max:255'],
+            'cancellation_reason' => ['nullable', 'string', 'max:1000'],
+        ]);
+        $this->confirmMaster($request, $data['admin_password']);
+
+        $reason = trim((string) ($data['cancellation_reason'] ?? '')) ?: 'Cancelada por administración Master';
+
+        DB::transaction(function () use ($checkoutOrder, $request, $reason): void {
+            $order = CheckoutOrder::lockForUpdate()->findOrFail($checkoutOrder->id);
+            abort_if(in_array($order->status, ['activated', 'paid'], true), 422, 'Una orden activada o pagada no puede cancelarse directamente.');
+            abort_if($order->status === 'cancelled', 422, 'La orden ya está cancelada.');
+
+            $previousStatus = $order->status;
+
+            // Cancelar pagos pendientes o en proceso
+            foreach ($order->payments()->whereIn('status', ['pending', 'processing'])->get() as $payment) {
+                $payment->update(['status' => 'cancelled']);
+            }
+
+            // Cancelar transferencias bancarias pendientes
+            foreach ($order->bankTransfers()->where('status', 'pending')->get() as $transfer) {
+                $transfer->update([
+                    'status' => 'cancelled',
+                    'reviewed_by' => $request->user()->id,
+                    'reviewed_at' => now(),
+                    'review_notes' => $reason,
+                ]);
+            }
+
+            $previousNotes = $order->notes ? $order->notes . "\n" : '';
+            $order->update([
+                'status' => 'cancelled',
+                'notes' => $previousNotes . '[Cancelada ' . now()->format('d/m/Y H:i') . ' por ' . $request->user()->name . ']: ' . $reason,
+            ]);
+
+            PaymentEvent::create([
+                'checkout_order_id' => $order->id,
+                'provider' => $order->payment_method ?: 'system',
+                'provider_event_id' => 'order-cancelled-' . $order->id . '-' . time(),
+                'event_type' => 'order.cancelled',
+                'status' => 'processed',
+                'payload_hash' => hash('sha256', 'order-cancelled-' . $order->id),
+                'payload' => [
+                    'cancelled_by' => $request->user()->id,
+                    'reason' => $reason,
+                    'previous_status' => $previousStatus,
+                ],
+                'processed_at' => now(),
+            ]);
+        });
+
+        $audit->record($request, 'cancelled', 'payments', $checkoutOrder, ['reason' => $reason]);
+        $notifications->send($checkoutOrder->fresh(), 'order_cancelled');
+
+        return redirect()->back()->with('status', 'Solicitud cancelada correctamente.');
+    }
+
     public function issue(
         Request $request,
         CheckoutOrder $checkoutOrder,
@@ -174,6 +236,143 @@ class PaymentController extends Controller
                 ? 'La incidencia ya estaba registrada.'
                 : 'Incidencia registrada y licencia suspendida sin eliminar los datos de la empresa.',
         );
+    }
+    public function create()
+    {
+        return view('master.payments.create', [
+            'companies' => \App\Models\Company::orderBy('legal_name')->get(),
+            'plans' => \App\Models\CommercialPlan::where('active', true)->orderBy('price')->get(),
+        ]);
+    }
+
+    public function store(
+        Request $request,
+        OrderActivationService $activation,
+        CheckoutNotificationService $notifications,
+        AuditService $audit,
+        \App\Services\SecureUploadService $uploads,
+    ) {
+        $data = $request->validate([
+            'company_id' => ['required', 'exists:companies,id'],
+            'commercial_plan_id' => ['required', 'exists:commercial_plans,id'],
+            'amount_paid' => ['required', 'numeric', 'min:0', 'max:1000000'],
+            'reference' => ['nullable', 'string', 'max:255'],
+            'receipt' => ['required', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+            'admin_password' => ['required', 'string', 'max:255'],
+            'billing_cycle' => ['nullable', 'in:monthly,annual'],
+        ]);
+
+        $this->confirmMaster($request, $data['admin_password']);
+
+        $company = \App\Models\Company::findOrFail($data['company_id']);
+        $plan = \App\Models\CommercialPlan::findOrFail($data['commercial_plan_id']);
+
+        $admin = \App\Models\User::where('company_id', $company->id)->where('active', true)->where('is_master', false)->first();
+        if (!$admin) {
+            throw ValidationException::withMessages(['company_id' => 'La empresa no tiene ningún usuario administrador activo al cual vincular el pago.']);
+        }
+
+        $stored = $uploads->store($request->file('receipt'), 'payments/receipts');
+
+        try {
+        $checkoutOrder = DB::transaction(function () use ($data, $company, $plan, $admin, $stored, $request) {
+            $cycle = ($data['billing_cycle'] ?? 'monthly') === 'annual' ? 'annual' : 'monthly';
+            $daysToAdd = \App\Models\CommercialPlan::daysForCycle($cycle, $plan);
+            $listPrice = $cycle === 'annual' ? $plan->listedAnnualPrice() : (float) $plan->price;
+            $discount = max(0, $listPrice - $data['amount_paid']);
+
+            $order = CheckoutOrder::create([
+                'uuid' => \Illuminate\Support\Str::uuid()->toString(),
+                'public_token' => \Illuminate\Support\Str::random(40),
+                'request_ip_hash' => hash('sha256', $request->ip()),
+                'commercial_plan_id' => $plan->id,
+                'company_id' => $company->id,
+                'user_id' => $admin->id,
+                'customer_name' => $admin->name,
+                'customer_email' => $admin->email,
+                'company_legal_name' => $company->legal_name,
+                'company_trade_name' => $company->trade_name,
+                'company_tax_id' => $company->tax_id,
+                'customer_phone' => $company->phone ?? '0000000000',
+                'station_name' => $company->stations()->first()?->name ?? 'Sede Principal',
+                'station_code' => $company->stations()->first()?->code ?? 'SUC-01',
+                'payment_method' => 'bank_transfer',
+                'order_type' => 'renewal',
+                'renewal_period' => $cycle === 'annual' ? '1_year' : '1_month',
+                'status' => 'pending_review',
+                'currency' => 'DOP',
+                'subtotal' => $listPrice,
+                'tax' => 0,
+                'discount_amount' => $discount,
+                'discount_percent' => $listPrice > 0 ? ($discount / $listPrice * 100) : 0,
+                'days_to_add' => $daysToAdd,
+                'total' => $data['amount_paid'],
+                'plan_snapshot' => $plan->toArray(),
+                'expires_at' => now()->addDays(2),
+                'notes' => 'Registro de pago manual: ' . ($data['notes'] ?? ''),
+            ]);
+
+            $payment = \App\Models\Payment::create([
+                'checkout_order_id' => $order->id,
+                'provider' => 'bank_transfer',
+                'provider_transaction_id' => 'manual-'.\Illuminate\Support\Str::random(10),
+                'idempotency_key' => hash('sha256', $order->uuid.'|'.$stored['sha256']),
+                'status' => 'pending_review',
+                'amount' => $data['amount_paid'],
+                'currency' => 'DOP',
+                'metadata' => ['manual' => true, 'registered_by' => $request->user()->id, 'reference' => $data['reference'] ?? null],
+            ]);
+
+            \App\Models\BankTransferSubmission::create([
+                'checkout_order_id' => $order->id,
+                'payment_id' => $payment->id,
+                'bank_name' => 'Pago Manual Directo',
+                'account_holder' => 'Master/Administrador',
+                'reference' => $data['reference'] ?? 'S/R',
+                'transferred_at' => now(),
+                'amount' => $data['amount_paid'],
+                'receipt_path' => $stored['path'],
+                'receipt_sha256' => $stored['sha256'],
+                'receipt_size_bytes' => $stored['size'],
+                'receipt_mime_type' => $stored['mime'],
+                'scan_status' => $stored['scan_status'],
+                'status' => 'pending',
+            ]);
+
+            PaymentEvent::create([
+                'checkout_order_id' => $order->id,
+                'payment_id' => $payment->id,
+                'provider' => 'bank_transfer',
+                'provider_event_id' => 'bank-manual-'.$payment->id,
+                'event_type' => 'transfer.manual_registered',
+                'status' => 'processed',
+                'payload_hash' => hash('sha256', $stored['sha256'].'|manual'),
+                'payload' => ['registered_by' => $request->user()->id, 'amount' => $data['amount_paid']],
+                'processed_at' => now(),
+            ]);
+
+            return $order;
+        });
+        } catch (\Throwable $exception) {
+            \Illuminate\Support\Facades\Storage::disk('local')->delete($stored['path']);
+            throw $exception;
+        }
+
+        $result = $activation->activateBankTransfer($checkoutOrder, $request->user());
+
+        $audit->record($request, 'manual_payment', 'payments', $checkoutOrder, [
+            'amount_paid' => $data['amount_paid'],
+            'company_id' => $company->id,
+        ]);
+
+        try {
+            $notifications->send($result['order'], 'payment_approved');
+        } catch (\Throwable $exception) {
+            report($exception);
+        }
+
+        return redirect()->route('master.payments.show', $checkoutOrder)->with('status', 'Pago manual registrado y aprobado correctamente.');
     }
 
     private function confirmMaster(Request $request, string $password): void

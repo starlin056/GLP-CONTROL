@@ -22,11 +22,23 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        // Garantizar que Vite localice manifest.json tanto si DocumentRoot apunta a /public como a la raíz.
+        if (! file_exists(public_path('build/manifest.json')) && file_exists(public_path('public/build/manifest.json'))) {
+            \Illuminate\Support\Facades\Vite::useBuildDirectory('public/build');
+        } elseif (file_exists(base_path('public/build/manifest.json')) && file_exists(public_path('build/manifest.json'))) {
+            if (filemtime(base_path('public/build/manifest.json')) > filemtime(public_path('build/manifest.json'))) {
+                \Illuminate\Support\Facades\Vite::useBuildDirectory('public/build');
+            }
+        }
+
         Gate::before(fn (User $user) => $user->is_master ? true : null);
         foreach (config('access.permissions', []) as $module => $actions) {
             foreach (array_keys($actions) as $action) {
                 $ability = "$module.$action";
-                Gate::define($ability, fn (User $user) => $user->hasPermission($ability));
+                Gate::define($ability, function (User $user) use ($ability) {
+                    return $user->hasPermission($ability)
+                        && app(\App\Services\EffectiveAccessService::class)->allowsPermission($user, $ability);
+                });
             }
         }
         RateLimiter::for('login', function (Request $request) {
@@ -55,11 +67,24 @@ class AppServiceProvider extends ServiceProvider
         });
         RateLimiter::for('payment-webhook', fn (Request $request) => Limit::perMinute(120)->by('payment-webhook|'.$request->ip()));
         RateLimiter::for('rnc-lookup', fn (Request $request) => [
-            Limit::perMinute(10)->by('rnc-minute|'.($request->user()?->company_id ?? 'guest').'|'.$request->ip()),
-            Limit::perDay(60)->by('rnc-day|'.($request->user()?->company_id ?? 'guest')),
+            Limit::perMinute(10)->by('rnc-minute|'.($request->user()?->company_id ?? $request->ip())),
+            Limit::perDay(60)->by('rnc-day|'.($request->user()?->company_id ?? $request->ip())),
         ]);
-        View::composer('layouts.app', function ($view) {
-            $view->with('currentStation', auth()->user()?->station);
+        RateLimiter::for('global-search', fn (Request $request) => Limit::perMinute(40)->by('global-search|'.($request->user()?->id ?? $request->ip())));
+        RateLimiter::for('demo-request', fn (Request $request) => [
+            Limit::perHour(5)->by('demo-request|'.$request->ip()),
+            Limit::perMinute(2)->by('demo-request-burst|'.$request->ip()),
+        ]);
+        View::composer(['layouts.app', 'components.navbar'], function ($view) {
+            $user = auth()->user();
+            $view->with('currentStation', $user?->station);
+
+            if ($user && ! $user->is_master && $user->company_id) {
+                $licenseHealth = app(\App\Services\LicenseService::class)->getCompanyLicenseHealth($user->company_id);
+                $view->with('licenseHealth', $licenseHealth);
+            } else {
+                $view->with('licenseHealth', null);
+            }
         });
     }
 }

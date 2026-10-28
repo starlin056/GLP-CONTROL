@@ -3,8 +3,9 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
-use App\Services\AuditService;
 use App\Models\User;
+use App\Services\AuditService;
+use App\Services\Security\MfaDeviceService;
 use Endroid\QrCode\Encoding\Encoding;
 use Endroid\QrCode\ErrorCorrectionLevel;
 use Endroid\QrCode\QrCode;
@@ -17,6 +18,10 @@ use PragmaRX\Google2FA\Google2FA;
 
 class MfaController extends Controller
 {
+    public function __construct(
+        private readonly MfaDeviceService $deviceService,
+    ) {}
+
     public function setup(Request $request, Google2FA $google2fa)
     {
         $user = $request->user();
@@ -49,7 +54,10 @@ class MfaController extends Controller
 
     public function confirm(Request $request, Google2FA $google2fa, AuditService $audit)
     {
-        $data = $request->validate(['code' => ['required', 'digits:6']]);
+        $data = $request->validate([
+            'code' => ['required', 'digits:6'],
+            'remember_device' => ['nullable', 'boolean'],
+        ]);
         $user = $request->user();
         abort_unless($user->requiresMfa() && $user->two_factor_secret && ! $user->hasConfirmedMfa(), 404);
 
@@ -69,7 +77,17 @@ class MfaController extends Controller
         $this->markVerified($request);
         $audit->record($request, 'mfa_enabled', 'auth');
 
-        return view('auth.mfa', ['mode' => 'recovery', 'recoveryCodes' => $plainCodes]);
+        $deviceCookie = null;
+        if ($request->boolean('remember_device', true)) {
+            $deviceCookie = $this->deviceService->createTrustedDevice($request, $user);
+        }
+
+        $response = response()->view('auth.mfa', ['mode' => 'recovery', 'recoveryCodes' => $plainCodes]);
+        if ($deviceCookie) {
+            $response->withCookie($deviceCookie);
+        }
+
+        return $response;
     }
 
     public function challenge(Request $request)
@@ -81,6 +99,12 @@ class MfaController extends Controller
             return redirect()->route('auth.mfa.setup');
         }
 
+        if ($this->deviceService->isDeviceTrusted($request, $user)) {
+            $this->markVerified($request);
+
+            return redirect()->intended($user->is_master ? route('master.dashboard') : route('dashboard'));
+        }
+
         return view('auth.mfa', ['mode' => 'challenge']);
     }
 
@@ -89,6 +113,7 @@ class MfaController extends Controller
         $data = $request->validate([
             'code' => ['nullable', 'digits:6', 'required_without:recovery_code'],
             'recovery_code' => ['nullable', 'string', 'max:32', 'required_without:code'],
+            'remember_device' => ['nullable', 'boolean'],
         ]);
         $user = $request->user();
         abort_unless($user->requiresMfa() && $user->hasConfirmedMfa(), 404);
@@ -104,10 +129,26 @@ class MfaController extends Controller
             $this->markVerified($request);
             $audit->record($request, 'mfa_verified', 'auth');
 
+            $deviceCookie = null;
+            if ($request->boolean('remember_device')) {
+                $deviceCookie = $this->deviceService->createTrustedDevice($request, $user);
+                $audit->record($request, 'mfa_device_remembered', 'auth', null, [
+                    'device_name' => Str::limit($request->userAgent() ?? '', 100),
+                ]);
+            }
+
             $redirect = redirect()->intended($user->is_master ? route('master.dashboard') : route('dashboard'));
+            if ($deviceCookie) {
+                $redirect->withCookie($deviceCookie);
+            }
 
             if ($request->expectsJson()) {
-                return response()->json(['redirect' => $redirect->getTargetUrl()]);
+                $jsonResponse = response()->json(['redirect' => $redirect->getTargetUrl()]);
+                if ($deviceCookie) {
+                    $jsonResponse->withCookie($deviceCookie);
+                }
+
+                return $jsonResponse;
             }
 
             return $redirect;
@@ -126,11 +167,13 @@ class MfaController extends Controller
                     'two_factor_confirmed_at' => null,
                     'two_factor_last_timestep' => null,
                 ])->save();
+                $this->deviceService->revokeAllDevices($user);
                 $request->session()->forget(['auth.mfa_user_id', 'auth.mfa_verified_at']);
                 $audit->record($request, 'mfa_recovery_used', 'auth', null, ['remaining_codes_before_reset' => count($codes)]);
 
                 return redirect()->route('auth.mfa.setup')
-                    ->with('warning', 'Código de recuperación aceptado. Configure nuevamente su autenticador.');
+                    ->with('warning', 'Código de recuperación aceptado. Configure nuevamente su autenticador.')
+                    ->withCookie($this->deviceService->forgetCurrentDeviceCookie());
             }
         }
 

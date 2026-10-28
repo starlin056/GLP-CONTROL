@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="@yield('description')">
     <title>@yield('title') · GLP Control</title>
+    @include('components.pwa-head')
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body class="min-h-screen bg-slate-100 text-slate-900 antialiased">
@@ -45,5 +46,6 @@
             <span>Contacto: <a class="font-bold text-emerald-400" href="mailto:{{ config('legal.contact_email') }}">{{ config('legal.contact_email') }}</a></span>
         </div>
     </footer>
+    @include('components.pwa-install')
 </body>
 </html>

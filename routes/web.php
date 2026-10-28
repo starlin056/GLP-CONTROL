@@ -10,13 +10,23 @@ use App\Http\Controllers\CashShiftController;
 use App\Http\Controllers\CheckoutController;
 use App\Http\Controllers\CompanyController;
 use App\Http\Controllers\CompanyUserController;
+use App\Http\Controllers\CustomerController;
+use App\Http\Controllers\QuoteController;
+use App\Http\Controllers\ReceivableController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DispenserController;
 use App\Http\Controllers\InventoryController;
+use App\Http\Controllers\CommercialInquiryController;
 use App\Http\Controllers\LandingController;
 use App\Http\Controllers\LegalController;
+use App\Http\Controllers\SitemapController;
 use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\InvoiceControlController;
+use App\Http\Controllers\GlobalSearchController;
+use App\Http\Controllers\LicensePaymentController;
+use App\Http\Controllers\MSellerWebhookController;
+use App\Http\Controllers\PayPalCheckoutController;
+use App\Http\Controllers\PayPalWebhookController;
 use App\Http\Controllers\MaintenanceController;
 use App\Http\Controllers\Master\CompanyController as MasterCompanyController;
 use App\Http\Controllers\Master\CommercialPlanController as MasterCommercialPlanController;
@@ -33,16 +43,29 @@ use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SalesController;
 use App\Http\Controllers\SupplierController;
 use App\Http\Controllers\SystemUpdatesController;
+use App\Http\Controllers\UserManualController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', LandingController::class)->name('home');
+Route::post('/demostracion', [CommercialInquiryController::class, 'store'])->middleware('throttle:demo-request')->name('demo.store');
+Route::get('/sitemap.xml', SitemapController::class)->name('sitemap');
 Route::get('/politica-de-seguridad', [LegalController::class, 'security'])->name('legal.security');
 Route::get('/politica-de-privacidad', [LegalController::class, 'privacy'])->name('legal.privacy');
 Route::get('/terminos-y-condiciones', [LegalController::class, 'terms'])->name('legal.terms');
+Route::get('/checkout/consulta-rnc', [CheckoutController::class, 'lookupRnc'])->middleware('throttle:rnc-lookup')->name('checkout.rnc-lookup');
 Route::get('/checkout/{commercialPlan:code}', [CheckoutController::class, 'create'])->name('checkout.create');
 Route::post('/checkout/{commercialPlan:code}', [CheckoutController::class, 'store'])->middleware('throttle:checkout')->name('checkout.store');
 Route::get('/checkout/status/{checkoutOrder:uuid}', [CheckoutController::class, 'show'])->middleware('throttle:checkout')->name('checkout.show');
 Route::post('/checkout/status/{checkoutOrder:uuid}/transfer', [CheckoutController::class, 'storeTransfer'])->middleware('throttle:checkout')->name('checkout.transfer.store');
+Route::get('/checkout/status/{checkoutOrder:uuid}/paypal', [PayPalCheckoutController::class, 'showPublic'])->middleware('throttle:checkout')->name('checkout.paypal.show');
+Route::post('/checkout/status/{checkoutOrder:uuid}/paypal/order', [PayPalCheckoutController::class, 'createPublicOrder'])->middleware('throttle:checkout')->name('checkout.paypal.order');
+Route::post('/checkout/status/{checkoutOrder:uuid}/paypal/capture', [PayPalCheckoutController::class, 'capturePublic'])->middleware('throttle:checkout')->name('checkout.paypal.capture');
+Route::post('/webhooks/paypal', [PayPalWebhookController::class, 'handle'])->middleware('throttle:payment-webhook')->name('webhooks.paypal');
+Route::post('/webhooks/mseller/ecf', [MSellerWebhookController::class, 'handle'])->middleware('throttle:payment-webhook')->name('webhooks.mseller.ecf');
+Route::get('/renovar-licencia/{company}/{user}', [LicensePaymentController::class, 'showExpiredRenewal'])->middleware(['signed', 'throttle:60,1'])->name('license.renew.expired');
+Route::post('/renovar-licencia/{company}/{user}', [LicensePaymentController::class, 'processRenewalTransfer'])->middleware(['signed', 'throttle:checkout'])->name('license.renew.expired.submit');
+Route::post('/renovar-licencia/{company}/{user}/paypal/order', [PayPalCheckoutController::class, 'createExpiredRenewalOrder'])->middleware(['signed', 'throttle:checkout'])->name('license.renew.expired.paypal.order');
+Route::post('/renovar-licencia/{company}/{user}/paypal/capture', [PayPalCheckoutController::class, 'captureExpiredRenewal'])->middleware(['signed', 'throttle:checkout'])->name('license.renew.expired.paypal.capture');
 
 Route::middleware('throttle:public-verification')->group(function () {
     Route::get('/verify/invoice/{invoice:public_token}', [InvoiceController::class, 'verify'])->name('invoices.verify');
@@ -74,25 +97,39 @@ Route::middleware('auth')->group(function () {
             Route::post('/two-factor/setup', [MfaController::class, 'confirm'])->middleware('throttle:mfa')->name('auth.mfa.confirm');
             Route::get('/two-factor/challenge', [MfaController::class, 'challenge'])->name('auth.mfa.challenge');
             Route::post('/two-factor/challenge', [MfaController::class, 'verify'])->middleware('throttle:mfa')->name('auth.mfa.verify');
+            Route::get('/user-manual', [UserManualController::class, 'index'])->middleware('mfa.verified')->name('user-manual.index');
 
             Route::prefix('master')->name('master.')->middleware(['master', 'mfa.verified'])->group(function () {
                 Route::get('/', MasterDashboardController::class)->name('dashboard');
                 Route::get('/companies', [MasterCompanyController::class, 'index'])->name('companies.index');
                 Route::post('/companies', [MasterCompanyController::class, 'store'])->middleware('throttle:critical')->name('companies.store');
+                Route::get('/companies/{company}', [MasterCompanyController::class, 'show'])->name('companies.show');
+                Route::post('/companies/{company}/plan/preview', [MasterCompanyController::class, 'previewPlan'])->middleware('throttle:critical')->name('companies.plan.preview');
+                Route::post('/companies/{company}/plan', [MasterCompanyController::class, 'applyPlan'])->middleware('throttle:critical')->name('companies.plan.apply');
+                Route::post('/companies/{company}/modules', [MasterCompanyController::class, 'overrideModule'])->middleware('throttle:critical')->name('companies.modules.override');
                 Route::patch('/companies/{company}/toggle', [MasterCompanyController::class, 'toggle'])->middleware('throttle:critical')->name('companies.toggle');
+                Route::put('/companies/{company}/mseller', [MasterCompanyController::class, 'updateMseller'])->middleware('throttle:critical')->name('companies.mseller.update');
+                Route::post('/companies/{company}/mseller/test', [MasterCompanyController::class, 'testMseller'])->middleware('throttle:critical')->name('companies.mseller.test');
+                Route::post('/companies/{company}/mseller/certificate', [MasterCompanyController::class, 'uploadCertificate'])->middleware('throttle:critical')->name('companies.mseller.certificate.upload');
                 Route::get('/licenses', [MasterLicenseController::class, 'index'])->name('licenses.index');
                 Route::post('/licenses', [MasterLicenseController::class, 'store'])->middleware('throttle:critical')->name('licenses.store');
                 Route::put('/licenses/{license}', [MasterLicenseController::class, 'update'])->middleware('throttle:critical')->name('licenses.update');
+                Route::post('/licenses/{license}/quick-renew', [MasterLicenseController::class, 'quickRenew'])->middleware('throttle:critical')->name('licenses.quick-renew');
+                Route::patch('/licenses/{license}/toggle-status', [MasterLicenseController::class, 'toggleStatus'])->middleware('throttle:critical')->name('licenses.toggle-status');
+                Route::post('/licenses/{license}/plan', [MasterLicenseController::class, 'changePlan'])->middleware('throttle:critical')->name('licenses.change-plan');
                 Route::get('/plans', [MasterCommercialPlanController::class, 'index'])->name('plans.index');
                 Route::post('/plans', [MasterCommercialPlanController::class, 'store'])->middleware('throttle:critical')->name('plans.store');
                 Route::put('/plans/{commercialPlan}', [MasterCommercialPlanController::class, 'update'])->middleware('throttle:critical')->name('plans.update');
                 Route::patch('/plans/{commercialPlan}/toggle', [MasterCommercialPlanController::class, 'toggle'])->middleware('throttle:critical')->name('plans.toggle');
+                Route::get('/payments/create', [MasterPaymentController::class, 'create'])->name('payments.create');
+                Route::post('/payments/create', [MasterPaymentController::class, 'store'])->middleware('throttle:critical')->name('payments.store');
                 Route::get('/payments', [MasterPaymentController::class, 'index'])->name('payments.index');
                 Route::put('/payments/settings', [MasterPaymentSettingController::class, 'update'])->middleware('throttle:critical')->name('payments.settings.update');
                 Route::get('/payments/{checkoutOrder:uuid}', [MasterPaymentController::class, 'show'])->name('payments.show');
                 Route::get('/payments/{checkoutOrder:uuid}/receipts/{submission}', [MasterPaymentController::class, 'receipt'])->name('payments.receipt');
                 Route::post('/payments/{checkoutOrder:uuid}/approve', [MasterPaymentController::class, 'approve'])->middleware('throttle:admin-authorization')->name('payments.approve');
                 Route::post('/payments/{checkoutOrder:uuid}/reject', [MasterPaymentController::class, 'reject'])->middleware('throttle:admin-authorization')->name('payments.reject');
+                Route::post('/payments/{checkoutOrder:uuid}/cancel', [MasterPaymentController::class, 'cancel'])->middleware('throttle:admin-authorization')->name('payments.cancel');
                 Route::post('/payments/{checkoutOrder:uuid}/issue', [MasterPaymentController::class, 'issue'])->middleware('throttle:admin-authorization')->name('payments.issue');
                 Route::get('/roles', [MasterRoleController::class, 'index'])->name('roles.index');
                 Route::post('/roles', [MasterRoleController::class, 'store'])->middleware('throttle:critical')->name('roles.store');
@@ -110,6 +147,7 @@ Route::middleware('auth')->group(function () {
             Route::get('/roles', fn () => redirect()->route('master.roles.index'))->middleware(['master', 'mfa.verified'])->name('roles.index');
 
             Route::middleware(['tenant', 'mfa.verified'])->group(function () {
+                Route::get('/buscar', GlobalSearchController::class)->middleware('throttle:global-search')->name('search');
                 Route::get('/dashboard', DashboardController::class)->middleware('can:dashboard.view')->name('dashboard');
                 Route::get('/profile', [ProfileController::class, 'index'])->middleware('can:profile.view')->name('profile');
                 Route::get('/users', [CompanyUserController::class, 'index'])->middleware('can:users.view')->name('users.index');
@@ -120,7 +158,12 @@ Route::middleware('auth')->group(function () {
 
                 Route::get('/audit', [AuditLogController::class, 'index'])->middleware('can:audit.view')->name('audit.index');
                 Route::get('/company', [CompanyController::class, 'index'])->middleware('can:company.view')->name('company.index');
+                Route::get('/company/rnc-lookup', [CompanyController::class, 'lookupRnc'])->middleware(['can:company.view', 'throttle:rnc-lookup'])->name('company.rnc-lookup');
                 Route::put('/company', [CompanyController::class, 'update'])->middleware('can:company.update')->name('company.update');
+                Route::get('/licencia/pagar', [LicensePaymentController::class, 'showPay'])->middleware('can:licensing.pay')->name('license.pay');
+                Route::post('/licencia/pagar', [LicensePaymentController::class, 'processRenewalTransfer'])->middleware(['can:licensing.pay', 'throttle:checkout'])->name('license.pay.submit');
+                Route::post('/licencia/pagar/paypal/order', [PayPalCheckoutController::class, 'createLicenseOrder'])->middleware(['can:licensing.pay', 'throttle:checkout'])->name('license.pay.paypal.order');
+                Route::post('/licencia/pagar/paypal/capture', [PayPalCheckoutController::class, 'captureLicense'])->middleware(['can:licensing.pay', 'throttle:checkout'])->name('license.pay.paypal.capture');
                 Route::post('/company/fiscal-authorizations', [CompanyController::class, 'storeFiscal'])->middleware('can:company.fiscal_manage')->name('company.fiscal.store');
                 Route::put('/company/fiscal-authorizations/{authorization}', [CompanyController::class, 'updateFiscal'])->middleware('can:company.fiscal_manage')->name('company.fiscal.update');
                 Route::delete('/company/fiscal-authorizations/{authorization}', [CompanyController::class, 'deleteFiscal'])->middleware('can:company.fiscal_manage')->name('company.fiscal.delete');
@@ -128,6 +171,15 @@ Route::middleware('auth')->group(function () {
                 Route::get('/company/logo', [CompanyController::class, 'logo'])->name('company.logo');
                 Route::post('/company/templates/{template}/select', [CompanyController::class, 'selectTemplate'])->middleware('can:company.templates_manage')->name('company.templates.select');
                 Route::put('/company/templates/{template}', [CompanyController::class, 'updateTemplate'])->middleware('can:company.templates_manage')->name('company.templates.update');
+                Route::post('/company/ecf/provision', [CompanyController::class, 'provisionZarelaFact'])->middleware('can:company.fiscal_manage')->name('company.ecf.provision');
+                Route::post('/company/ecf/certificate-session', [CompanyController::class, 'certificateSessionZarelaFact'])->middleware('can:company.fiscal_manage')->name('company.ecf.certificate-session');
+                Route::post('/company/ecf/certification-session', [CompanyController::class, 'certificationSessionZarelaFact'])->middleware('can:company.fiscal_manage')->name('company.ecf.certification-session');
+                Route::get('/company/ecf/production-state', [CompanyController::class, 'productionStateZarelaFact'])->middleware('can:company.fiscal_manage')->name('company.ecf.production-state');
+                Route::post('/company/ecf/certificate', [CompanyController::class, 'uploadCertificate'])->middleware(['can:company.fiscal_manage', 'throttle:critical'])->name('company.ecf.certificate.upload');
+                Route::post('/company/ecf/mseller/test', [CompanyController::class, 'testMsellerConnection'])->middleware('can:company.fiscal_manage')->name('company.ecf.mseller.test');
+                Route::post('/company/ecf/mseller/test-invoice', [CompanyController::class, 'sendMsellerTestInvoice'])->middleware(['can:company.fiscal_manage', 'throttle:critical'])->name('company.ecf.mseller.test-invoice');
+                Route::post('/company/ecf/mseller/sync', [CompanyController::class, 'syncMsellerPending'])->middleware(['can:company.fiscal_manage', 'throttle:critical'])->name('company.ecf.mseller.sync');
+                Route::put('/company/ecf/contingency', [CompanyController::class, 'updateContingencyMode'])->middleware(['can:company.fiscal_manage', 'throttle:critical'])->name('company.ecf.contingency');
 
                 Route::get('/inventory', [InventoryController::class, 'index'])->middleware('can:inventory.view')->name('inventory.index');
                 Route::post('/inventory/tank', [InventoryController::class, 'storeInitialTank'])->middleware(['can:inventory.settings_update', 'throttle:critical'])->name('inventory.tank.store');
@@ -147,6 +199,29 @@ Route::middleware('auth')->group(function () {
                 Route::get('/sales/{sale}', [SalesController::class, 'show'])->middleware('can:sales.view')->name('sales.show');
                 Route::post('/sales/{sale}/void-request', [SalesController::class, 'requestVoid'])->middleware(['can:sales.void_request', 'throttle:critical'])->name('sales.void-request');
                 Route::post('/sales/{sale}/void', [SalesController::class, 'void'])->middleware(['can:sales.void_request', 'throttle:admin-authorization'])->name('sales.void');
+
+                Route::get('/clientes/consulta-rnc', [CustomerController::class, 'lookupRnc'])->middleware('throttle:rnc-lookup')->name('customers.rnc-lookup');
+                Route::get('/clientes', [CustomerController::class, 'index'])->middleware('can:customers.view')->name('customers.index');
+                Route::post('/clientes', [CustomerController::class, 'store'])->middleware(['can:customers.create', 'throttle:critical'])->name('customers.store');
+                Route::get('/clientes/{customer}', [CustomerController::class, 'show'])->middleware('can:customers.view')->name('customers.show');
+                Route::put('/clientes/{customer}', [CustomerController::class, 'update'])->middleware(['can:customers.update', 'throttle:critical'])->name('customers.update');
+
+                Route::get('/cotizaciones', [QuoteController::class, 'index'])->middleware('can:quotes.view')->name('quotes.index');
+                Route::get('/cotizaciones/nueva', [QuoteController::class, 'create'])->middleware('can:quotes.create')->name('quotes.create');
+                Route::post('/cotizaciones', [QuoteController::class, 'store'])->middleware(['can:quotes.create', 'throttle:critical'])->name('quotes.store');
+                Route::get('/cotizaciones/{quote}', [QuoteController::class, 'show'])->middleware('can:quotes.view')->name('quotes.show');
+                Route::get('/cotizaciones/{quote}/editar', [QuoteController::class, 'edit'])->middleware('can:quotes.update')->name('quotes.edit');
+                Route::put('/cotizaciones/{quote}', [QuoteController::class, 'update'])->middleware(['can:quotes.update', 'throttle:critical'])->name('quotes.update');
+                Route::post('/cotizaciones/{quote}/estado', [QuoteController::class, 'transition'])->middleware('throttle:critical')->name('quotes.transition');
+                Route::post('/cotizaciones/{quote}/duplicar', [QuoteController::class, 'duplicate'])->middleware(['can:quotes.create', 'throttle:critical'])->name('quotes.duplicate');
+                Route::post('/cotizaciones/{quote}/convertir', [QuoteController::class, 'convert'])->middleware(['can:quotes.convert', 'throttle:critical'])->name('quotes.convert');
+                Route::get('/cotizaciones/{quote}/pdf', [QuoteController::class, 'pdf'])->middleware('can:quotes.view')->name('quotes.pdf');
+
+                Route::get('/cuentas-por-cobrar', [ReceivableController::class, 'index'])->middleware('can:receivables.view')->name('receivables.index');
+                Route::get('/cuentas-por-cobrar/exportar', [ReceivableController::class, 'export'])->middleware('can:receivables.export')->name('receivables.export');
+                Route::post('/cuentas-por-cobrar/cobros', [ReceivableController::class, 'collect'])->middleware(['can:receivables.collect', 'throttle:critical'])->name('receivables.collect');
+                Route::post('/cuentas-por-cobrar/recibos/{receipt}/reversar', [ReceivableController::class, 'reverse'])->middleware(['can:receivables.reverse', 'throttle:critical'])->name('receivables.reverse');
+                Route::get('/cuentas-por-cobrar/{receivable}', [ReceivableController::class, 'show'])->middleware('can:receivables.view')->name('receivables.show');
 
                 Route::get('/dispensers', [DispenserController::class, 'index'])->middleware('can:dispensers.view')->name('dispensers.index');
                 Route::post('/dispensers', [DispenserController::class, 'store'])->middleware(['can:dispensers.manage', 'throttle:critical'])->name('dispensers.store');
@@ -171,6 +246,9 @@ Route::middleware('auth')->group(function () {
                 Route::get('/invoice-control', [InvoiceControlController::class, 'index'])->middleware('can:invoice_control.view')->name('invoice-control.index');
                 Route::post('/invoice-control/void-authorizations/{authorization}/approve', [InvoiceControlController::class, 'approve'])->middleware(['can:invoice_control.authorize', 'throttle:admin-authorization'])->name('invoice-control.void-authorizations.approve');
                 Route::post('/invoice-control/void-authorizations/{authorization}/reject', [InvoiceControlController::class, 'reject'])->middleware(['can:invoice_control.authorize', 'throttle:admin-authorization'])->name('invoice-control.void-authorizations.reject');
+                Route::post('/invoice-control/ecf/administrative', [InvoiceControlController::class, 'storeAdministrativeEcf'])->middleware(['can:invoice_control.authorize', 'throttle:critical'])->name('invoice-control.ecf.store');
+                Route::post('/invoice-control/ecf/void-sequences', [InvoiceControlController::class, 'voidUnusedSequences'])->middleware(['can:invoice_control.authorize', 'throttle:admin-authorization'])->name('invoice-control.ecf.void-sequences');
+                Route::get('/invoices/{invoice}/print', [InvoiceController::class, 'showPrint'])->middleware('can:invoice_control.view')->name('invoices.print');
 
                 Route::get('/maintenance', [MaintenanceController::class, 'index'])->middleware('can:maintenance.view')->name('maintenance.index');
                 Route::post('/maintenance', [MaintenanceController::class, 'store'])->middleware(['can:maintenance.manage', 'throttle:critical'])->name('maintenance.store');

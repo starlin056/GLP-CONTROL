@@ -17,5 +17,8 @@
     @case('audit') <path stroke-linecap="round" stroke-linejoin="round" d="M9 5h6m-7 4h8m-8 4h5m-7 7h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-1V3H7v1H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2Zm7-3 1.5 1.5L18 15"/> @break
     @case('company') <path stroke-linecap="round" stroke-linejoin="round" d="M4 20V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v15M4 20h16M8 7h2m4 0h2M8 11h2m4 0h2M8 15h2m4 0h2"/> @break
     @case('notification') <path stroke-linecap="round" stroke-linejoin="round" d="M15 18H5.5A1.5 1.5 0 0 1 4 16.5v-.8c0-.45.2-.87.55-1.15l1.2-.96V10a6.25 6.25 0 0 1 12.5 0v3.59l1.2.96c.35.28.55.7.55 1.15v.8a1.5 1.5 0 0 1-1.5 1.5H15m0 0a3 3 0 0 1-6 0"/> @break
+    @case('manual') <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/> @break
+    @case('license') <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5.586a1 1 0 0 1 .707.293l5.414 5.414a1 1 0 0 1 .293.707V19a2 2 0 0 1-2 2Z"/> @break
+    @case('search') <path stroke-linecap="round" stroke-linejoin="round" d="m21 21-4.35-4.35M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14Z"/> @break
 @endswitch
 </svg>

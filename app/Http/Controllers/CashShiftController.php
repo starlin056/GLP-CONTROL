@@ -143,7 +143,7 @@ class CashShiftController extends Controller
     {
         $shift->load([
             'station.company', 'opener', 'submitter', 'approver',
-            'readings.dispenser', 'sales.invoice', 'sales.dispenser',
+            'readings.dispenser', 'sales.invoice.ecfDocument', 'sales.dispenser',
             'sales.operator', 'sales.cashier', 'cashMovements.user',
         ]);
 
@@ -155,12 +155,16 @@ class CashShiftController extends Controller
         }
         $paymentTotals = $completedSales->groupBy('payment_method')
             ->map(fn ($sales) => round((float) $sales->sum('total'), 2));
+        $creditReceipts = $shift->cashMovements->where('type', 'customer_receipt')->sortBy('created_at')->values();
+        $creditNets = $creditReceipts->groupBy('payment_method')->map(
+            fn ($rows) => round((float) $rows->sum(fn ($row) => $row->direction === 'in' ? (float) $row->amount : -((float) $row->amount)), 2)
+        );
         $manualMovements = $shift->cashMovements->whereIn('type', ['income', 'expense']);
         if ($request->user()->isCashier()) $manualMovements = $manualMovements->where('user_id', $request->user()->id);
         $manualIncome = (float) $manualMovements->where('direction', 'in')->sum('amount');
         $manualExpenses = (float) $manualMovements->where('direction', 'out')->sum('amount');
         $cashSales = (float) ($paymentTotals['cash'] ?? 0);
-        $calculatedExpected = round((float) $shift->opening_cash + $cashSales + $manualIncome - $manualExpenses, 2);
+        $calculatedExpected = round((float) $shift->opening_cash + $cashSales + (float) ($creditNets['cash'] ?? 0) + $manualIncome - $manualExpenses, 2);
         $storedExpected = $shift->expected_payment_totals ?? [];
         $storedCounted = $shift->counted_payment_totals ?? [];
         $storedDifferences = $shift->payment_differences ?? [];
@@ -179,8 +183,8 @@ class CashShiftController extends Controller
             }
             $expectedPaymentTotals[$method] = (float) ($storedExpected[$method] ?? (
                 $method === 'verifone'
-                    ? (float) ($paymentTotals['card'] ?? 0) + (float) ($paymentTotals['bonogas'] ?? 0)
-                    : (float) ($paymentTotals[$method] ?? 0)
+                    ? (float) ($paymentTotals['card'] ?? 0) + (float) ($paymentTotals['bonogas'] ?? 0) + (float) ($creditNets['card'] ?? 0) + (float) ($creditNets['bonogas'] ?? 0)
+                    : (float) ($paymentTotals[$method] ?? 0) + (float) ($creditNets[$method] ?? 0)
             ));
             $countedPaymentTotals[$method] = $storedCounted[$method] ?? null;
             $paymentDifferences[$method] = $storedDifferences[$method] ?? null;
@@ -204,9 +208,22 @@ class CashShiftController extends Controller
                 ? (float) $shift->reconciliation_difference
                 : null,
         ];
+        $shiftInvoices = $completedSales->pluck('invoice')->filter();
+        $ecfSummary = [
+            'total_invoices' => $shiftInvoices->count(),
+            'by_type' => $shiftInvoices->groupBy('document_type')->map(fn ($rows) => [
+                'count' => $rows->count(),
+                'total' => round((float) $rows->sum('total'), 2),
+            ])->all(),
+            'accepted' => $shiftInvoices->filter(fn ($inv) => in_array($inv->ecfDocument?->status, ['accepted', 'accepted_conditional', 'received'], true))->count(),
+            'processing' => $shiftInvoices->filter(fn ($inv) => in_array($inv->ecfDocument?->status, ['pending', 'queued', 'sent', 'processing'], true))->count(),
+            'contingency' => $shiftInvoices->filter(fn ($inv) => (bool) $inv->is_contingency || $inv->ecfDocument?->status === 'contingency_connectivity')->count(),
+            'errors' => $shiftInvoices->filter(fn ($inv) => in_array($inv->ecfDocument?->status, ['rejected', 'error', 'not_found'], true))->count(),
+        ];
+
         $templateSettings = $invoiceService->activeTemplateSettings($shift->station->company);
 
-        return compact('shift', 'completedSales', 'voidedSales', 'paymentTotals', 'manualMovements', 'summary', 'templateSettings', 'paymentLabels', 'expectedPaymentTotals', 'countedPaymentTotals', 'paymentDifferences');
+        return compact('shift', 'completedSales', 'voidedSales', 'paymentTotals', 'manualMovements', 'creditReceipts', 'summary', 'ecfSummary', 'templateSettings', 'paymentLabels', 'expectedPaymentTotals', 'countedPaymentTotals', 'paymentDifferences');
     }
 
     public function open(Request $request, CashShiftService $service, AuditService $audit)
@@ -246,8 +263,8 @@ class CashShiftController extends Controller
         $this->assertStation($request, $shift);
         $this->assertShiftAccess($request, $shift);
         $data = $request->validate([
-            'counted_payments' => ['required', 'array'],
-            'counted_payments.*' => ['required', 'numeric', 'min:0', 'max:999999999.99'],
+            'counted_payments' => ['nullable', 'array'],
+            'counted_payments.*' => ['nullable', 'numeric', 'min:0', 'max:999999999.99'],
             'meter_reset' => ['nullable', 'boolean'],
             'closing_notes' => ['nullable', 'string', 'max:1000'],
             'readings' => ['required', 'array'],

@@ -24,7 +24,7 @@ class UserProvisioningService
                 'name' => $data['name'], 'email' => strtolower($data['email']),
                 'password' => $temporaryPassword, 'company_id' => $company->id, 'station_id' => $station->id,
                 'role' => $role->slug, 'role_id' => $role->id, 'active' => true,
-                'is_master' => false, 'must_change_password' => true, 'created_by' => $actor->id,
+                'must_change_password' => true, 'created_by' => $actor->id,
                 'temporary_password_expires_at' => now()->addHours(config('security.passwords.temporary_lifetime_hours', 24)),
             ]);
             $this->licenses->assignSeat($user, $actor, $license);
@@ -64,7 +64,12 @@ class UserProvisioningService
 
     public function invalidateSessions(User $user, ?string $exceptId = null): void
     {
-        DB::table(config('session.table', 'sessions'))->where('user_id', $user->id)
-            ->when($exceptId, fn ($query) => $query->where('id', '!=', $exceptId))->delete();
+        $sessionTable = config('session.table', 'sessions');
+        if (\Illuminate\Support\Facades\Schema::hasTable($sessionTable)) {
+            DB::table($sessionTable)->where('user_id', $user->id)
+                ->when($exceptId, fn ($query) => $query->where('id', '!=', $exceptId))->delete();
+        }
+
+        $user->trustedDevices()->delete();
     }
 }

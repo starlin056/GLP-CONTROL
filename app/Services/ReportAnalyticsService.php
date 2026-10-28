@@ -3,11 +3,13 @@
 namespace App\Services;
 
 use App\Models\CashShift;
+use App\Models\CustomerReceipt;
 use App\Models\Dispenser;
 use App\Models\DispenserShiftReading;
 use App\Models\InventoryMovement;
 use App\Models\InventoryPurchase;
 use App\Models\MaintenanceTask;
+use App\Models\Receivable;
 use App\Models\Sale;
 use App\Models\Station;
 use Carbon\CarbonPeriod;
@@ -84,12 +86,7 @@ class ReportAnalyticsService
             ->get()
             ->map(fn ($row) => [
                 'method' => $row->payment_method,
-                'label' => match ($row->payment_method) {
-                    'cash' => 'Efectivo',
-                    'card' => 'Tarjeta',
-                    'transfer' => 'Transferencia',
-                    default => ucfirst($row->payment_method),
-                },
+                'label' => $this->paymentLabel($row->payment_method),
                 'total' => round((float) $row->total, 2),
                 'count' => (int) $row->sales_count,
                 'percent' => $currentSales['revenue'] > 0
@@ -231,6 +228,10 @@ class ReportAnalyticsService
         if ($inventoryRisk) {
             $findings->push($this->finding($inventoryRisk, 'Inventario en nivel de reposición', 'Quedan '.number_format($inventory, 2).' galones frente a un punto de reposición de '.number_format($reorderPoint, 2).'.', 'Confirme la lectura física y programe abastecimiento sin superar la capacidad operativa.', 'inventory.index'));
         }
+        $credit = $this->creditCollections($station, $start, $end);
+        if ($credit['overdue_count'] > 0) {
+            $findings->push($this->finding('high', 'Facturas a crédito vencidas', $credit['overdue_count'].' factura(s) a crédito superan su vencimiento por RD$ '.number_format($credit['overdue_balance'], 2).'.', 'Registre el cobro contra el comprobante emitido a crédito. El recibo conserva el NCF y el número de venta.', 'receivables.index'));
+        }
         if ($findings->isEmpty()) {
             $findings->push($this->finding('ok', 'Sin desviaciones relevantes detectadas', 'Los datos disponibles no superan los umbrales de alerta del período.', 'Mantenga lecturas, cierres y mantenimientos al día para conservar la trazabilidad.', 'reports.index'));
         }
@@ -273,8 +274,11 @@ class ReportAnalyticsService
             'sales' => $currentSales,
             'previous_sales' => $previousSales,
             'daily' => $daily,
+            'trend' => $this->trendBuckets($daily, $days),
+            'active_days' => $daily->filter(fn (array $day) => $day['count'] > 0)->sortByDesc('date')->take(8)->values(),
             'by_dispenser' => $byDispenser,
             'payment_mix' => $paymentMix,
+            'credit' => $credit,
             'inventory' => [
                 'current' => $inventory,
                 'capacity' => $capacity,
@@ -330,6 +334,102 @@ class ReportAnalyticsService
             'revenue' => round((float) ($row?->revenue ?? 0), 2),
             'cost' => round((float) ($row?->cost ?? 0), 2),
         ];
+    }
+
+    private function creditCollections(Station $station, $start, $end): array
+    {
+        $open = Receivable::query()
+            ->where('station_id', $station->id)
+            ->with(['customer', 'invoice.sale', 'movements'])
+            ->get()
+            ->map(function (Receivable $receivable) {
+                return [
+                    'customer' => $receivable->customer?->legal_name ?: 'Cliente',
+                    'ncf' => $receivable->invoice?->ncf,
+                    'sale_number' => $receivable->invoice?->sale?->sale_number,
+                    'sale_id' => $receivable->invoice?->sale?->id,
+                    'receivable_id' => $receivable->id,
+                    'due_at' => $receivable->due_at,
+                    'balance' => round((float) $receivable->movements->sum('amount'), 2),
+                ];
+            })
+            ->filter(fn (array $row) => $row['balance'] > 0.009)
+            ->sortBy('due_at')
+            ->values();
+        $overdue = $open->filter(fn (array $row) => $row['due_at'] && $row['due_at']->lt(now()));
+        $receipts = CustomerReceipt::query()
+            ->where('station_id', $station->id)
+            ->where('status', 'posted')
+            ->whereBetween('received_at', [$start, $end])
+            ->with(['customer', 'allocations.receivable.invoice.sale'])
+            ->latest('received_at')
+            ->get();
+        $collected = round((float) $receipts->sum(fn (CustomerReceipt $receipt) => (float) $receipt->amount - (float) $receipt->unapplied_amount), 2);
+
+        return [
+            'charged' => round((float) Receivable::query()
+                ->where('station_id', $station->id)
+                ->whereBetween('issued_at', [$start, $end])
+                ->sum('original_amount'), 2),
+            'collected' => $collected,
+            'open_balance' => round((float) $open->sum('balance'), 2),
+            'open_count' => $open->count(),
+            'overdue_count' => $overdue->count(),
+            'overdue_balance' => round((float) $overdue->sum('balance'), 2),
+            'receipts' => $receipts->take(8)->map(function (CustomerReceipt $receipt) {
+                return [
+                    'number' => $receipt->number,
+                    'received_at' => $receipt->received_at,
+                    'customer' => $receipt->customer?->legal_name ?: 'Cliente',
+                    'method' => $this->paymentLabel($receipt->payment_method),
+                    'amount' => round((float) $receipt->amount, 2),
+                    'invoices' => $receipt->allocations->map(function ($allocation) {
+                        $invoice = $allocation->receivable?->invoice;
+
+                        return [
+                            'ncf' => $invoice?->ncf,
+                            'sale_number' => $invoice?->sale?->sale_number,
+                            'sale_id' => $invoice?->sale?->id,
+                            'amount' => round((float) $allocation->amount, 2),
+                        ];
+                    })->values(),
+                ];
+            })->values(),
+            'open_invoices' => $open->take(8)->values(),
+        ];
+    }
+
+    private function trendBuckets($daily, int $days)
+    {
+        if ($days <= 7) {
+            return $daily;
+        }
+
+        return $daily->groupBy(fn (array $day) => \Carbon\Carbon::parse($day['date'])->startOfWeek()->toDateString())
+            ->map(function ($days, string $key) {
+                $start = \Carbon\Carbon::parse($key);
+
+                return [
+                    'date' => $key,
+                    'label' => $start->format('d/m'),
+                    'count' => (int) $days->sum('count'),
+                    'revenue' => round((float) $days->sum('revenue'), 2),
+                    'gallons' => round((float) $days->sum('gallons'), 4),
+                ];
+            })->values();
+    }
+
+    private function paymentLabel(?string $method): string
+    {
+        return match ($method) {
+            'cash' => 'Efectivo',
+            'card' => 'Tarjeta',
+            'transfer' => 'Transferencia',
+            'bonogas' => 'BONOGAS',
+            'cheque' => 'Cheque',
+            'credit' => 'Crédito',
+            default => $method ? ucfirst($method) : 'Sin método',
+        };
     }
 
     private function trend(float $current, float $previous): ?float

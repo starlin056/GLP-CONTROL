@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Verificación en dos pasos · GLP Control</title>
+    @include('components.pwa-head')
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <style nonce="{{ $cspNonce ?? '' }}">
         .mfa-otp {
@@ -113,7 +114,10 @@
 </head>
 <body class="grid min-h-screen place-items-center bg-slate-950 p-6 text-slate-900">
 <main class="w-full max-w-lg rounded-3xl bg-white p-8 shadow-2xl">
-    <p class="text-xs font-black uppercase tracking-widest text-blue-600">Seguridad de la cuenta</p>
+    <p class="text-xs font-black uppercase tracking-widest text-blue-600 flex items-center justify-between">
+        <span>Seguridad de la cuenta</span>
+        <span class="text-[11px] font-bold text-slate-400 normal-case">v{{ config('app.version') }}</span>
+    </p>
     @if (session('warning'))<div class="mt-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">{{ session('warning') }}</div>@endif
 
     @if ($mode === 'setup')
@@ -180,6 +184,13 @@
                 <svg class="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M5 10.5 8.5 14 15 6"/></svg>
             </div>
             <p class="mfa-otp__status @if ($errors->has('code')) is-error @endif" data-mfa-status role="status" aria-live="polite">@if ($errors->has('code')){{ $errors->first('code') }}@endif</p>
+            <div class="mt-4 flex items-center justify-between rounded-xl bg-slate-50 p-3.5 border border-slate-200">
+                <label class="flex items-center gap-2.5 cursor-pointer text-xs font-bold text-slate-700 select-none">
+                    <input type="checkbox" name="remember_device" value="1" checked class="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500">
+                    <span>Recordar este dispositivo (30 días)</span>
+                </label>
+                <span class="text-[10px] font-black uppercase text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">Recomendado</span>
+            </div>
             <div class="my-5 border-t border-slate-200"></div>
             <label class="text-sm font-bold">O código de recuperación<input class="mt-2 w-full rounded-xl border border-slate-300 px-4 py-3 font-mono uppercase" name="recovery_code" autocomplete="off" maxlength="32" data-mfa-recovery></label>
             @if ($errors->any() && ! $errors->has('code'))<p class="mt-2 text-sm font-semibold text-red-600">{{ $errors->first() }}</p>@endif
@@ -286,7 +297,10 @@
                 'X-Requested-With': 'XMLHttpRequest',
             },
             credentials: 'same-origin',
-            body: JSON.stringify({ code: codeValue() }),
+            body: JSON.stringify({
+                code: codeValue(),
+                remember_device: form.querySelector('input[name="remember_device"]')?.checked ?? false,
+            }),
         });
 
         let payload = null;
@@ -392,5 +406,6 @@
     seedFromHidden();
 })();
 </script>
+@include('components.pwa-install')
 </body>
 </html>

@@ -14,10 +14,10 @@
         'attention' => ['label' => 'Atención', 'color' => '#f59e0b', 'text' => 'text-amber-300'],
         default => ['label' => 'Riesgo alto', 'color' => '#ef4444', 'text' => 'text-red-300'],
     };
-    $maxDailyRevenue = max(1, (float) $report['daily']->max('revenue'));
+    $maxDailyRevenue = max(1, (float) $report['trend']->max('revenue'));
     $maxDispenserGallons = max(1, (float) $report['by_dispenser']->max('gallons'));
     $maxLeakage = max(1, (float) $report['leakage']->max('estimated_amount'));
-    $methodColors = ['cash' => 'bg-emerald-500', 'card' => 'bg-blue-500', 'transfer' => 'bg-violet-500'];
+    $methodColors = ['cash' => 'bg-emerald-500', 'card' => 'bg-blue-500', 'transfer' => 'bg-violet-500', 'bonogas' => 'bg-amber-500', 'cheque' => 'bg-slate-500', 'credit' => 'bg-rose-500'];
 @endphp
 
 <style nonce="{{ $cspNonce ?? '' }}">
@@ -25,7 +25,7 @@
     @foreach($report['leakage'] as $item)
         #leakage-bar-{{ $loop->index }} { width: {{ $item['estimated_amount'] > 0 ? min(100, max(3, ((float) $item['estimated_amount'] / $maxLeakage) * 100)) : 0 }}%; }
     @endforeach
-    @foreach($report['daily'] as $day)
+    @foreach($report['trend'] as $day)
         #daily-revenue-{{ $loop->index }} { height: {{ $day['revenue'] > 0 ? min(190, max(5, ((float) $day['revenue'] / $maxDailyRevenue) * 190)) : 2 }}px; }
     @endforeach
     @foreach($report['payment_mix'] as $method)
@@ -156,12 +156,12 @@
     <section id="productividad" class="grid gap-6 xl:grid-cols-[1.4fr_.6fr]">
         <article class="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
             <div class="flex flex-col gap-2 border-b border-slate-100 p-6 sm:flex-row sm:items-end sm:justify-between">
-                <div><p class="text-xs font-black uppercase tracking-wider text-blue-600">Productividad diaria</p><h2 class="mt-1 text-xl font-black text-slate-950">Ventas por día</h2></div>
+                <div><p class="text-xs font-black uppercase tracking-wider text-blue-600">Productividad</p><h2 class="mt-1 text-xl font-black text-slate-950">{{ $report['period']['days'] === 7 ? 'Ventas por día' : 'Ventas por semana' }}</h2></div>
                 <p class="text-xs text-slate-400">Altura = ingresos · etiqueta = galones</p>
             </div>
             <div class="overflow-x-auto p-6">
-                <div class="flex h-64 {{ $report['period']['days'] === 90 ? 'min-w-[1200px]' : 'min-w-[560px]' }} items-end gap-1.5 border-b border-slate-200">
-                    @foreach($report['daily'] as $day)
+                <div class="flex h-64 min-w-0 items-end gap-2 border-b border-slate-200">
+                    @foreach($report['trend'] as $day)
                         <div class="group flex min-w-[22px] flex-1 flex-col items-center justify-end" title="{{ $day['date'] }}: RD$ {{ number_format($day['revenue'], 2) }}, {{ number_format($day['gallons'], 2) }} gal">
                             <span class="mb-1 hidden text-[9px] font-bold text-slate-400 sm:block">{{ $day['gallons'] > 0 ? number_format($day['gallons'], 1) : '' }}</span>
                             <div id="daily-revenue-{{ $loop->index }}" class="w-full rounded-t-md bg-blue-500 transition group-hover:bg-blue-700"></div>
@@ -170,6 +170,23 @@
                     @endforeach
                 </div>
             </div>
+            @if($report['period']['days'] > 7)
+                <div class="border-t border-slate-100 px-6 py-4">
+                    <p class="text-xs font-black uppercase tracking-wider text-slate-400">Últimos días con ventas</p>
+                    <div class="mt-3 overflow-x-auto">
+                        <table class="min-w-full text-sm">
+                            <thead><tr class="text-left text-[10px] font-black uppercase text-slate-400"><th class="py-2">Día</th><th class="py-2 text-right">Ventas</th><th class="py-2 text-right">Galones</th><th class="py-2 text-right">Total</th></tr></thead>
+                            <tbody>
+                                @forelse($report['active_days'] as $day)
+                                    <tr class="border-t border-slate-100"><td class="py-2 font-semibold">{{ \Carbon\Carbon::parse($day['date'])->format('d/m/Y') }}</td><td class="py-2 text-right">{{ $day['count'] }}</td><td class="py-2 text-right">{{ number_format($day['gallons'], 2) }}</td><td class="py-2 text-right font-black">RD$ {{ number_format($day['revenue'], 2) }}</td></tr>
+                                @empty
+                                    <tr><td colspan="4" class="py-4 text-slate-500">No hay ventas en el período.</td></tr>
+                                @endforelse
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            @endif
         </article>
 
         <article class="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -195,6 +212,69 @@
                 <div><p class="text-[10px] font-black uppercase text-slate-400">Anulaciones</p><p class="mt-1 font-black">{{ $report['voided']['count'] }} · RD$ {{ number_format($report['voided']['amount'], 2) }}</p></div>
             </div>
         </article>
+    </section>
+
+    <section id="credito" class="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+        <div class="flex flex-col gap-2 border-b border-slate-100 p-6 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+                <p class="text-xs font-black uppercase tracking-wider text-rose-600">Facturación a crédito</p>
+                <h2 class="mt-1 text-xl font-black text-slate-950">Cobros aplicados a facturas</h2>
+                <p class="mt-1 text-sm text-slate-500">Lo facturado a crédito no entra a la caja hasta que se cobra. Cada recibo conserva el comprobante.</p>
+            </div>
+            <a href="{{ route('receivables.index') }}" class="text-xs font-black text-blue-700">Ver cuentas por cobrar →</a>
+        </div>
+        <div class="grid gap-3 p-6 sm:grid-cols-3">
+            <article class="rounded-2xl bg-slate-50 p-4"><p class="text-[10px] font-black uppercase text-slate-400">Facturado a crédito</p><p class="mt-2 text-2xl font-black">RD$ {{ number_format($report['credit']['charged'], 2) }}</p><p class="mt-1 text-xs text-slate-500">Emitido en el período</p></article>
+            <article class="rounded-2xl bg-emerald-50 p-4"><p class="text-[10px] font-black uppercase text-emerald-700">Cobrado</p><p class="mt-2 text-2xl font-black text-emerald-800">RD$ {{ number_format($report['credit']['collected'], 2) }}</p><p class="mt-1 text-xs text-emerald-700">Recibos del período</p></article>
+            <article class="rounded-2xl {{ $report['credit']['overdue_count'] > 0 ? 'bg-red-50' : 'bg-amber-50' }} p-4"><p class="text-[10px] font-black uppercase {{ $report['credit']['overdue_count'] > 0 ? 'text-red-600' : 'text-amber-700' }}">Saldo por cobrar</p><p class="mt-2 text-2xl font-black">RD$ {{ number_format($report['credit']['open_balance'], 2) }}</p><p class="mt-1 text-xs text-slate-600">{{ $report['credit']['open_count'] }} abierta(s)@if($report['credit']['overdue_count'] > 0) · {{ $report['credit']['overdue_count'] }} vencida(s)@endif</p></article>
+        </div>
+        <div class="grid gap-6 border-t border-slate-100 p-6 xl:grid-cols-2">
+            <div>
+                <h3 class="font-black text-slate-900">Cobros del período</h3>
+                <div class="mt-3 overflow-x-auto">
+                    <table class="min-w-full text-sm">
+                        <thead class="text-left text-[10px] font-black uppercase text-slate-400"><tr><th class="py-2">Recibo</th><th class="py-2">Factura a crédito</th><th class="py-2 text-right">Monto</th></tr></thead>
+                        <tbody class="divide-y divide-slate-100">
+                            @forelse($report['credit']['receipts'] as $receipt)
+                                <tr>
+                                    <td class="py-3"><span class="font-semibold">{{ $receipt['number'] }}</span><span class="block text-xs text-slate-500">{{ $receipt['received_at']?->format('d/m/Y') }} · {{ $receipt['customer'] }} · {{ $receipt['method'] }}</span></td>
+                                    <td class="py-3">
+                                        @forelse($receipt['invoices'] as $invoice)
+                                            <span class="block font-semibold">{{ $invoice['ncf'] ?: 'Sin comprobante' }}</span>
+                                            @if($invoice['sale_id'])<a class="text-xs font-bold text-blue-700" href="{{ route('sales.show', $invoice['sale_id']) }}">{{ $invoice['sale_number'] }}</a>@endif
+                                        @empty
+                                            <span class="text-slate-500">Sin factura</span>
+                                        @endforelse
+                                    </td>
+                                    <td class="py-3 text-right font-black">RD$ {{ number_format($receipt['amount'], 2) }}</td>
+                                </tr>
+                            @empty
+                                <tr><td colspan="3" class="py-6 text-slate-500">No hay cobros en el período.</td></tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div>
+                <h3 class="font-black text-slate-900">Facturas pendientes</h3>
+                <div class="mt-3 overflow-x-auto">
+                    <table class="min-w-full text-sm">
+                        <thead class="text-left text-[10px] font-black uppercase text-slate-400"><tr><th class="py-2">Comprobante</th><th class="py-2">Vence</th><th class="py-2 text-right">Saldo</th></tr></thead>
+                        <tbody class="divide-y divide-slate-100">
+                            @forelse($report['credit']['open_invoices'] as $invoice)
+                                <tr>
+                                    <td class="py-3"><a class="font-semibold text-blue-700" href="{{ route('receivables.show', $invoice['receivable_id']) }}">{{ $invoice['ncf'] ?: 'Sin comprobante' }}</a><span class="block text-xs text-slate-500">{{ $invoice['customer'] }}@if($invoice['sale_number']) · {{ $invoice['sale_number'] }}@endif</span></td>
+                                    <td class="py-3 {{ $invoice['due_at'] && $invoice['due_at']->lt(now()) ? 'font-bold text-red-700' : '' }}">{{ $invoice['due_at']?->format('d/m/Y') }}</td>
+                                    <td class="py-3 text-right font-black">RD$ {{ number_format($invoice['balance'], 2) }}</td>
+                                </tr>
+                            @empty
+                                <tr><td colspan="3" class="py-6 text-slate-500">No hay saldos abiertos.</td></tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
     </section>
 
     <section class="grid gap-6 xl:grid-cols-2">
@@ -234,7 +314,7 @@
             <a href="{{ route('purchases.index') }}" class="text-xs font-black text-blue-700">Ver todas las compras →</a>
         </div>
         <div class="overflow-x-auto">
-            <table class="min-w-full">
+            <table class="min-w-full" data-responsive-table>
                 <thead class="bg-slate-50"><tr><th class="px-6 py-3 text-left text-xs font-black uppercase text-slate-500">Documento</th><th class="px-6 py-3 text-left text-xs font-black uppercase text-slate-500">Proveedor</th><th class="px-6 py-3 text-right text-xs font-black uppercase text-slate-500">Facturado</th><th class="px-6 py-3 text-right text-xs font-black uppercase text-slate-500">Recibido</th><th class="px-6 py-3 text-right text-xs font-black uppercase text-slate-500">Diferencia</th><th class="px-6 py-3 text-left text-xs font-black uppercase text-slate-500">Estado</th></tr></thead>
                 <tbody class="divide-y divide-slate-100">
                     @forelse($report['recent_purchases'] as $purchase)

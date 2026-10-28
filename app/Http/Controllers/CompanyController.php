@@ -6,33 +6,86 @@ use App\Models\Company;
 use App\Models\FiscalAuthorization;
 use App\Models\InvoiceTemplate;
 use App\Models\EcfDocument;
+use App\Models\EcfSequenceVoid;
+use App\Models\Invoice;
+use App\Jobs\SyncPendingEcfBatchJob;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use App\Services\SecureUploadService;
 use App\Services\AuditService;
+use App\Services\EcfPayloadBuilder;
+use App\Services\MSellerEcfService;
+use App\Services\RncLookupService;
+use App\Services\ZarelaFactEcfService;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
 class CompanyController extends Controller
 {
-    public function index(Request $request)
+    public function index(Request $request, \App\Services\LicenseService $licenseService, MSellerEcfService $mseller)
     {
         $company = Company::with(['fiscalAuthorizations', 'invoiceTemplates', 'selectedInvoiceTemplate'])
             ->findOrFail($request->user()->company_id);
+
+        $fiscalUsage = $licenseService->getFiscalInvoiceUsage($company);
 
         $ecfDocuments = EcfDocument::with('invoice')
             ->whereHas('invoice', fn ($query) => $query->where('company_id', $company->id))
             ->latest()
             ->limit(10)
             ->get();
-        $msellerConfigured = filled(config('services.mseller.email'))
-            && filled(config('services.mseller.password'))
-            && filled(config('services.mseller.api_key'));
-        $msellerStatus = ! config('services.mseller.enabled')
+        $ecfProvider = (string) config('services.zarelafact.provider', 'zarelafact');
+        $isZarelaFact = $ecfProvider === 'zarelafact';
+
+        if ($isZarelaFact) {
+            $ecfProviderName = 'ZarelaFact';
+            $externalTenantId = $company->ensureExternalTenantId();
+            $fiscalAccountId = $company->zarelafact_fiscal_account_id ?: config('services.zarelafact.fiscal_account_id');
+            $ecfConfigured = filled(config('services.zarelafact.partner_key')) && filled($fiscalAccountId);
+            $ecfEnabled = (bool) config('services.zarelafact.enabled', false);
+            $ecfEnvironment = (string) config('services.zarelafact.environment', 'testecf');
+            $ecfValidateBeforeSend = (bool) config('services.zarelafact.validate_before_send', true);
+            $ecfExtraInfo = [
+                'Cuenta fiscal' => $fiscalAccountId ?: 'Pendiente de vinculación',
+                'ID del cliente' => $externalTenantId,
+                'Estado producción' => ucfirst((string) ($company->zarelafact_production_state ?: 'inactive')),
+            ];
+        } else {
+            $ecfProviderName = 'MSeller';
+            $ecfConfigured = $mseller->isConfigured($company);
+            $ecfEnabled = $mseller->enabled($company);
+            $ecfEnvironment = $company->activeMsellerEnvironment();
+            $ecfValidateBeforeSend = $mseller->shouldValidateBeforeSend();
+            $certLabels = [
+                'not_started' => 'Pendiente de postulación',
+                'pending' => 'Pendiente de postulación',
+                'postulacion' => 'En postulación OFV',
+                'set_pruebas' => 'Set de pruebas / CerteCF',
+                'declaracion_jurada' => 'Declaración jurada pendiente',
+                'certified' => 'Emisor electrónico certificado',
+                'production' => 'Emisor electrónico certificado',
+            ];
+            $contingencyLabels = [
+                'none' => 'Operación normal',
+                'connectivity_72h' => 'Conectividad (72h)',
+                'serie_b_15d' => 'Serie B (15 días)',
+            ];
+            $ecfExtraInfo = [
+                'Certificación DGII' => $certLabels[$company->ecf_certification_status ?? 'pending'] ?? ($company->ecf_certification_status ?: 'Pendiente'),
+                'Contingencia' => $contingencyLabels[$company->contingency_mode ?? 'none'] ?? 'Normal',
+            ];
+        }
+
+        $ecfStatus = ! $ecfEnabled
             ? 'Desactivado'
-            : ($msellerConfigured ? 'Listo para probar' : 'Pendiente de credenciales');
+            : ($ecfConfigured ? 'Listo para probar' : 'Pendiente de credenciales');
+
+        $msellerConfigured = $ecfConfigured;
+        $msellerStatus = $ecfStatus;
 
         $defaults = [
             ['code' => 'a4_classic', 'name' => 'A4 clásica', 'description' => 'Diseño tradicional y claro para impresión láser.', 'primary_color' => '#111827', 'accent_color' => '#2563eb'],
@@ -77,10 +130,74 @@ class CompanyController extends Controller
             ];
         })->values();
 
-        return view('company.index', compact('company', 'templates', 'templateData', 'ecfDocuments', 'msellerConfigured', 'msellerStatus'));
+        return view('company.index', compact(
+            'company',
+            'templates',
+            'templateData',
+            'ecfDocuments',
+            'isZarelaFact',
+            'msellerConfigured',
+            'msellerStatus',
+            'ecfProviderName',
+            'ecfConfigured',
+            'ecfEnabled',
+            'ecfEnvironment',
+            'ecfValidateBeforeSend',
+            'ecfStatus',
+            'ecfExtraInfo',
+            'fiscalUsage'
+        ));
     }
 
-    public function update(Request $request, SecureUploadService $uploads, AuditService $audit)
+    public function lookupRnc(Request $request, RncLookupService $lookup)
+    {
+        abort_unless($request->user()->can('company.view'), 403);
+        $request->validate([
+            'rnc' => ['required', 'string', 'max:30'],
+        ]);
+
+        $rawRnc = preg_replace('/\D/', '', (string) $request->rnc);
+        if (strlen($rawRnc) !== 9 && strlen($rawRnc) !== 11) {
+            throw ValidationException::withMessages([
+                'rnc' => 'El RNC debe tener 9 dígitos o la Cédula 11 dígitos.',
+            ]);
+        }
+
+        try {
+            $official = $lookup->consult($rawRnc);
+
+            return response()->json([
+                'success' => true,
+                'ok' => true,
+                'rnc' => $official['tax_id'] ?? $rawRnc,
+                'legal_name' => $official['legal_name'],
+                'trade_name' => $official['trade_name'],
+                'status' => $official['tax_status'],
+                'tax_status' => $official['tax_status'],
+                'economic_activity' => $official['economic_activity'],
+                'payment_regime' => $official['payment_regime'],
+                'address' => $official['address'] ?? null,
+                'data' => $official,
+            ]);
+        } catch (ValidationException $e) {
+            $message = collect($e->errors())->flatten()->first() ?: 'RNC no encontrado en la DGII.';
+
+            return response()->json([
+                'success' => false,
+                'ok' => false,
+                'message' => $message,
+                'errors' => $e->errors(),
+            ], 422);
+        } catch (Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'ok' => false,
+                'message' => 'Error al consultar el servicio de RNC: '.$e->getMessage(),
+            ], 500);
+        }
+    }
+
+    public function update(Request $request, SecureUploadService $uploads, AuditService $audit, RncLookupService $lookup)
     {
         abort_unless($request->user()->can('company.update'), 403);
         $company = Company::findOrFail($request->user()->company_id);
@@ -93,6 +210,33 @@ class CompanyController extends Controller
             'address' => ['nullable', 'string', 'max:255'],
             'logo' => ['nullable', 'image', 'mimes:jpg,jpeg,png', 'max:4096'],
         ]);
+
+        if (filled($data['tax_id'] ?? null)) {
+            $normalizedRnc = RncLookupService::normalize((string) $data['tax_id']);
+
+            if ($company->isElectronicIssuerInProduction() && filled($company->tax_id) && RncLookupService::normalize((string) $company->tax_id) !== $normalizedRnc) {
+                throw ValidationException::withMessages([
+                    'tax_id' => 'No se puede modificar el RNC de una empresa ya autorizada en producción ante la DGII. Contacte al administrador Master.',
+                ]);
+            }
+
+            // Validación estricta con el padrón oficial de la DGII (MegaPlus)
+            $official = $lookup->consult($normalizedRnc);
+            $data['legal_name'] = $official['legal_name']; // Integridad legal: siempre el nombre registrado en DGII
+            $data['tax_id'] = $normalizedRnc;
+            $data['tax_verified_at'] = now();
+            $data['tax_status'] = $official['tax_status'];
+            $data['tax_verification_hash'] = $official['verification_hash'];
+            $data['economic_activity'] = $official['economic_activity'];
+            $data['payment_regime'] = $official['payment_regime'];
+
+            if (blank($data['trade_name'] ?? null) && filled($official['trade_name'])) {
+                $data['trade_name'] = $official['trade_name'];
+            }
+            if (blank($data['address'] ?? null) && filled($official['address'])) {
+                $data['address'] = $official['address'];
+            }
+        }
 
         if ($request->hasFile('logo')) {
             $stored = $uploads->store($request->file('logo'), 'company', false);
@@ -114,7 +258,47 @@ class CompanyController extends Controller
             'after' => $company->only(array_keys($before)),
         ]);
 
-        return back()->with('status', 'Información de empresa actualizada.');
+        return back()->with('status', 'Información de empresa actualizada y verificada con la DGII.');
+    }
+
+    public function uploadCertificate(Request $request, MSellerEcfService $mseller, AuditService $audit)
+    {
+        abort_unless($request->user()->can('company.fiscal_manage'), 403);
+        $company = Company::findOrFail($request->user()->company_id);
+
+        $request->validate([
+            'certificate_file' => ['required', 'file', 'max:10240'],
+            'certificate_password' => ['required', 'string'],
+        ], [
+            'certificate_file.required' => 'Seleccione el archivo .p12 o .pfx de su certificado digital.',
+            'certificate_password.required' => 'Introduzca la contraseña privada del certificado digital.',
+        ]);
+
+        $result = $mseller->uploadCertificate(
+            $company,
+            $request->file('certificate_file'),
+            (string) $request->certificate_password
+        );
+
+        $audit->record($request, 'uploaded_certificate', 'company', $company, [
+            'subject' => $result['subject'],
+            'expires_at' => $result['expires_at']->toDateString(),
+            'fingerprint' => $result['fingerprint'],
+        ]);
+
+        if ($request->expectsJson() || $request->wantsJson()) {
+            return response()->json([
+                'ok' => true,
+                'message' => $result['message'],
+                'data' => [
+                    'subject' => $result['subject'],
+                    'expires_at' => $result['expires_at']->format('d/m/Y'),
+                    'days_remaining' => (int) now()->diffInDays($result['expires_at'], false),
+                ],
+            ]);
+        }
+
+        return back()->with('status', $result['message']);
     }
 
     public function storeFiscal(Request $request, SecureUploadService $uploads, AuditService $audit)
@@ -130,6 +314,11 @@ class CompanyController extends Controller
         unset($data['document']);
         try {
             $authorization = FiscalAuthorization::create($data);
+        } catch (UniqueConstraintViolationException $exception) {
+            if (isset($data['document_path'])) Storage::disk('local')->delete($data['document_path']);
+            throw ValidationException::withMessages([
+                'series' => 'Ya existe una autorización registrada para este tipo de comprobante y serie en su empresa. Utilice la opción "Editar" en la lista de comprobantes para modificar sus rangos o extender su vigencia.',
+            ]);
         } catch (Throwable $exception) {
             if (isset($data['document_path'])) Storage::disk('local')->delete($data['document_path']);
             throw $exception;
@@ -159,6 +348,11 @@ class CompanyController extends Controller
         $before = $authorization->only(['document_type', 'series', 'authorized_from', 'authorized_to', 'registered_at', 'valid_until', 'active']);
         try {
             $authorization->update($data);
+        } catch (UniqueConstraintViolationException $exception) {
+            if (isset($stored)) Storage::disk('local')->delete($stored['path']);
+            throw ValidationException::withMessages([
+                'series' => 'Ya existe otra autorización con este tipo de comprobante y serie.',
+            ]);
         } catch (Throwable $exception) {
             if (isset($stored)) Storage::disk('local')->delete($stored['path']);
             throw $exception;
@@ -251,15 +445,26 @@ class CompanyController extends Controller
 
     private function fiscalData(Request $request, ?FiscalAuthorization $authorization = null): array
     {
+        $companyId = $request->user()->company_id;
+        $documentType = $request->input('document_type');
+
         $data = $request->validate([
-            'document_type' => ['required', 'in:E31,E32,E33,E34,B15,E45'],
-            'series' => ['required', 'string', 'max:20'],
+            'document_type' => ['required', 'in:E31,E32,E33,E34,E41,E43,E44,E45,E46,E47,B01,B02,B04,B14,B15'],
+            'series' => [
+                'required',
+                'string',
+                'max:20',
+                Rule::unique('fiscal_authorizations')
+                    ->where(fn ($q) => $q->where('company_id', $companyId)->where('document_type', $documentType))
+                    ->ignore($authorization?->id),
+            ],
             'authorized_from' => ['required', 'integer', 'min:1'],
             'authorized_to' => ['required', 'integer', 'min:1'],
             'registered_at' => ['required', 'date'],
             'valid_until' => ['required', 'date', 'after_or_equal:registered_at'],
             'document' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
         ], [
+            'series.unique' => 'Ya existe una autorización registrada para este tipo de comprobante y serie en su empresa. Utilice la opción "Editar" en la lista para modificar sus rangos o extender su vigencia.',
             'authorized_to.min' => 'El número final debe ser mayor que cero.',
             'valid_until.after_or_equal' => 'La fecha de vencimiento debe ser igual o posterior a la fecha de registro.',
         ]);
@@ -268,13 +473,260 @@ class CompanyController extends Controller
             throw ValidationException::withMessages(['authorized_to' => 'El número final debe ser mayor o igual al inicial.']);
         }
 
+        if ($authorization && $authorization->used_count > 0) {
+            $minAuthorizedTo = (int) $authorization->authorized_from + (int) $authorization->used_count - 1;
+            if ((int) $request->authorized_to < $minAuthorizedTo) {
+                throw ValidationException::withMessages([
+                    'authorized_to' => "No puede reducir el rango por debajo de {$minAuthorizedTo}, ya que se han emitido {$authorization->used_count} comprobante(s).",
+                ]);
+            }
+        }
+
         return $data;
     }
 
     private function requireAdminPassword(Request $request): void
     {
         abort_unless($request->user()->can('company.fiscal_manage'), 403);
-        $request->validate(['admin_password' => ['required', 'string']], ['admin_password.required' => 'Confirme la contraseña administrativa.']);
-        abort_unless(Hash::check($request->admin_password, $request->user()->password), 403, 'Contraseña administrativa incorrecta.');
+        $request->validate(['admin_password' => ['required', 'string']], ['admin_password.required' => 'Confirme la contraseña administrativa para autorizar el cambio.']);
+        if (! Hash::check($request->admin_password, $request->user()->password)) {
+            throw ValidationException::withMessages(['admin_password' => 'Contraseña administrativa incorrecta.']);
+        }
+    }
+
+    public function provisionZarelaFact(Request $request, ZarelaFactEcfService $zarelaFact, AuditService $audit)
+    {
+        abort_unless($request->user()->can('company.fiscal_manage'), 403);
+        $company = Company::findOrFail($request->user()->company_id);
+
+        try {
+            $result = $zarelaFact->provisionAccount($company);
+            $company->refresh();
+
+            $audit->record($request, 'ecf_provision', 'company', $company, [
+                'fiscal_account_id' => $company->zarelafact_fiscal_account_id,
+                'external_tenant_id' => $company->external_tenant_id,
+            ]);
+
+            if ($request->wantsJson()) {
+                return response()->json([
+                    'success' => true,
+                    'fiscal_account_id' => $company->zarelafact_fiscal_account_id,
+                    'external_tenant_id' => $company->external_tenant_id,
+                    'message' => 'Cuenta fiscal vinculada exitosamente con ZarelaFact.',
+                ]);
+            }
+
+            return back()->with('status', 'Cuenta fiscal vinculada exitosamente con ZarelaFact.');
+        } catch (Throwable $e) {
+            $message = ($e instanceof ValidationException)
+                ? ($e->validator->errors()->first() ?: $e->getMessage())
+                : $e->getMessage();
+
+            if ($request->wantsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $message,
+                ], 422);
+            }
+
+            return back()->withErrors(['ecf' => $message]);
+        }
+    }
+
+    public function certificateSessionZarelaFact(Request $request, ZarelaFactEcfService $zarelaFact)
+    {
+        abort_unless($request->user()->can('company.fiscal_manage'), 403);
+        $company = Company::findOrFail($request->user()->company_id);
+
+        try {
+            $session = $zarelaFact->createCertificateUploadSession($company);
+            return response()->json($session);
+        } catch (Throwable $e) {
+            $message = ($e instanceof ValidationException)
+                ? ($e->validator->errors()->first() ?: $e->getMessage())
+                : $e->getMessage();
+
+            return response()->json([
+                'success' => false,
+                'message' => $message,
+            ], 422);
+        }
+    }
+
+    public function certificationSessionZarelaFact(Request $request, ZarelaFactEcfService $zarelaFact)
+    {
+        abort_unless($request->user()->can('company.fiscal_manage'), 403);
+        $company = Company::findOrFail($request->user()->company_id);
+
+        try {
+            $session = $zarelaFact->createCertificationSession($company);
+            return response()->json($session);
+        } catch (Throwable $e) {
+            $message = ($e instanceof ValidationException)
+                ? ($e->validator->errors()->first() ?: $e->getMessage())
+                : $e->getMessage();
+
+            return response()->json([
+                'success' => false,
+                'message' => $message,
+            ], 422);
+        }
+    }
+
+    public function productionStateZarelaFact(Request $request, ZarelaFactEcfService $zarelaFact)
+    {
+        abort_unless($request->user()->can('company.fiscal_manage'), 403);
+        $company = Company::findOrFail($request->user()->company_id);
+
+        try {
+            $state = $zarelaFact->getProductionState($company);
+            $company->refresh();
+
+            return response()->json([
+                'state' => $company->zarelafact_production_state,
+                'details' => $state,
+            ]);
+        } catch (Throwable $e) {
+            $message = ($e instanceof ValidationException)
+                ? ($e->validator->errors()->first() ?: $e->getMessage())
+                : $e->getMessage();
+
+            return response()->json([
+                'state' => $company->zarelafact_production_state ?: 'inactive',
+                'error' => $message,
+                'message' => $message,
+            ], 422);
+        }
+    }
+
+    public function testMsellerConnection(Request $request, MSellerEcfService $mseller)
+    {
+        abort_unless($request->user()->can('company.fiscal_manage'), 403);
+        $company = Company::findOrFail($request->user()->company_id);
+
+        try {
+            $result = $mseller->testConnection($company);
+        } catch (ValidationException $e) {
+            $result = ['ok' => false, 'message' => $e->validator->errors()->first() ?: $e->getMessage()];
+        } catch (Throwable $e) {
+            $result = ['ok' => false, 'message' => $e->getMessage()];
+        }
+
+        if ($request->wantsJson()) {
+            return response()->json($result, $result['ok'] ? 200 : 422);
+        }
+
+        return $result['ok']
+            ? back()->with('status', $result['message'])
+            : back()->withErrors(['ecf' => $result['message']]);
+    }
+
+    public function sendMsellerTestInvoice(Request $request, MSellerEcfService $mseller, EcfPayloadBuilder $builder, AuditService $audit)
+    {
+        abort_unless($request->user()->can('company.fiscal_manage'), 403);
+        $company = Company::findOrFail($request->user()->company_id);
+
+        if (! $mseller->enabled($company) || ! $mseller->isConfigured($company)) {
+            $msg = 'Las credenciales de MSeller e-CF aún no están activas para esta empresa.';
+            return $request->wantsJson()
+                ? response()->json(['ok' => false, 'message' => $msg], 422)
+                : back()->withErrors(['ecf' => $msg]);
+        }
+
+        $rnc = preg_replace('/\D+/', '', (string) $company->tax_id) ?? '';
+        if (! in_array(strlen($rnc), [9, 11], true)) {
+            $msg = 'Registre un RNC válido (9 u 11 dígitos) en Datos de la empresa antes de probar e-CF.';
+            return $request->wantsJson()
+                ? response()->json(['ok' => false, 'message' => $msg], 422)
+                : back()->withErrors(['ecf' => $msg]);
+        }
+
+        try {
+            $sampleInvoice = new Invoice([
+                'company_id' => $company->id,
+                'document_type' => 'E32',
+                'ncf' => 'E320000000001',
+                'issued_at' => now(),
+                'customer_name' => 'Consumidor Final Prueba',
+                'customer_type' => 'consumer',
+                'subtotal' => '137.30',
+                'tax' => '0.00',
+                'total' => '137.30',
+                'payment_condition' => 'cash',
+            ]);
+            $sampleInvoice->setRelation('company', $company);
+            $sampleInvoice->setRelation('items', collect());
+
+            $sampleEcf = new EcfDocument([
+                'company_id' => $company->id,
+                'document_type' => 'E32',
+                'encf' => 'E320000000001',
+                'environment' => $company->activeMsellerEnvironment(),
+            ]);
+            $sampleEcf->setRelation('invoice', $sampleInvoice);
+            $sampleEcf->setRelation('company', $company);
+
+            $payload = $builder->build($sampleEcf);
+            $validation = $mseller->validateDocument($payload, $company);
+
+            $audit->record($request, 'mseller_test_invoice_validated', 'company', $company, [
+                'environment' => $company->activeMsellerEnvironment(),
+            ]);
+
+            $msg = 'Esquema e-CF E32 validado exitosamente contra MSeller (' . $company->activeMsellerEnvironment() . ').';
+            return $request->wantsJson()
+                ? response()->json(['ok' => true, 'message' => $msg, 'details' => $validation])
+                : back()->with('status', $msg);
+        } catch (ValidationException $e) {
+            $msg = $e->validator->errors()->first() ?: $e->getMessage();
+
+            return $request->wantsJson()
+                ? response()->json(['ok' => false, 'message' => $msg], 422)
+                : back()->withErrors(['ecf' => $msg]);
+        } catch (Throwable $e) {
+            $msg = $e->getMessage();
+            if (str_contains($msg, 'CERTIFICATE_NOT_CONFIGURED')) {
+                $msg = 'Falta certificado digital (.p12): suba su certificado tributario directamente en su cuenta de MSeller.';
+            }
+
+            return $request->wantsJson()
+                ? response()->json(['ok' => false, 'message' => $msg], 422)
+                : back()->withErrors(['ecf' => $msg]);
+        }
+    }
+
+    public function syncMsellerPending(Request $request)
+    {
+        abort_unless($request->user()->can('company.fiscal_manage'), 403);
+        SyncPendingEcfBatchJob::dispatchSync((int) $request->user()->company_id);
+
+        return back()->with('status', 'Sincronización por lotes de estados e-CF completada.');
+    }
+
+    public function updateContingencyMode(Request $request, AuditService $audit)
+    {
+        $this->requireAdminPassword($request);
+        $company = Company::findOrFail($request->user()->company_id);
+
+        $data = $request->validate([
+            'contingency_mode' => ['required', 'in:none,connectivity_72h,serie_b_15d'],
+            'reason' => ['required', 'string', 'min:8', 'max:255'],
+        ]);
+
+        $before = $company->contingency_mode;
+        $company->update([
+            'contingency_mode' => $data['contingency_mode'],
+            'contingency_started_at' => $data['contingency_mode'] === 'none' ? null : ($company->contingency_started_at ?? now()),
+            'contingency_notes' => $data['contingency_mode'] === 'none' ? null : $data['reason'],
+        ]);
+
+        $audit->record($request, 'ecf_contingency_updated', 'company', $company, [
+            'before' => $before,
+            'after' => $data['contingency_mode'],
+            'reason' => $data['reason'],
+        ]);
+
+        return back()->with('status', 'Modo de contingencia fiscal actualizado correctamente.');
     }
 }

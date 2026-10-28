@@ -7,7 +7,9 @@ use App\Models\CheckoutOrder;
 use App\Models\CommercialPlan;
 use App\Models\Payment;
 use App\Models\PaymentEvent;
+use App\Services\CheckoutRegistrationGuard;
 use App\Services\Payments\CheckoutNotificationService;
+use App\Services\RncLookupService;
 use App\Services\Payments\PaymentConfiguration;
 use App\Services\Payments\PaymentGatewayManager;
 use App\Services\SecureUploadService;
@@ -38,21 +40,23 @@ class CheckoutController extends Controller
         CommercialPlan $commercialPlan,
         PaymentGatewayManager $gateways,
         CheckoutNotificationService $notifications,
+        CheckoutRegistrationGuard $identity,
     ): RedirectResponse {
         abort_unless($commercialPlan->active, 404);
         $allowedMethods = collect($gateways->availability())->filter()->keys()->all();
         $data = $request->validate([
             'customer_name' => ['required', 'string', 'max:120'],
             'customer_email' => ['required', 'email', 'max:255'],
-            'customer_phone' => ['nullable', 'string', 'max:40'],
+            'customer_phone' => ['required', 'string', 'max:40'],
             'company_legal_name' => ['required', 'string', 'max:180'],
             'company_trade_name' => ['nullable', 'string', 'max:180'],
-            'company_tax_id' => ['nullable', 'string', 'max:30'],
+            'company_tax_id' => ['required', 'string', 'max:30'],
             'station_name' => ['required', 'string', 'max:180'],
             'payment_method' => ['required', Rule::in($allowedMethods)],
             'terms' => ['accepted'],
         ]);
         $data['customer_email'] = strtolower(trim($data['customer_email']));
+        $data = $identity->enforce($data);
         $ipHash = hash_hmac('sha256', (string) $request->ip(), (string) config('app.key'));
         $legalAcceptance = [
             'terms_version' => (string) config('legal.version'),
@@ -121,6 +125,22 @@ class CheckoutController extends Controller
         $result = $gateways->gateway($data['payment_method'])->initiate($order);
 
         return redirect()->to($result['url']);
+    }
+
+    public function lookupRnc(Request $request, RncLookupService $lookup)
+    {
+        $data = $request->validate(['customer_tax_id' => ['required', 'string', 'max:30']]);
+        $official = $lookup->consult($data['customer_tax_id']);
+
+        return response()->json([
+            'tax_id' => $official['tax_id'],
+            'identification_type' => $official['identification_type'],
+            'legal_name' => $official['legal_name'],
+            'trade_name' => $official['trade_name'],
+            'address' => $official['address'],
+            'economic_activity' => $official['economic_activity'],
+            'tax_status' => $official['tax_status'],
+        ]);
     }
 
     public function show(Request $request, CheckoutOrder $checkoutOrder, PaymentConfiguration $configuration): View
@@ -235,7 +255,18 @@ class CheckoutController extends Controller
             throw $exception;
         }
 
-        $notifications->send($checkoutOrder->fresh(), 'transfer_received');
+        $freshOrder = $checkoutOrder->fresh();
+        $notifications->send($freshOrder, 'transfer_received');
+
+        $latestSubmission = $freshOrder->bankTransfers()->latest('id')->first();
+        if ($latestSubmission) {
+            $notifications->sendAdminRenewalAlert(
+                $freshOrder,
+                $latestSubmission,
+                $freshOrder->company,
+                $freshOrder->user
+            );
+        }
 
         return redirect()->route('checkout.show', [
             'checkoutOrder' => $checkoutOrder,

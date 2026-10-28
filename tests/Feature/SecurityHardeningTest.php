@@ -100,6 +100,7 @@ class SecurityHardeningTest extends TestCase
         $this->assertStringNotContainsString("'unsafe-inline'", $csp);
         $this->assertStringContainsString("style-src-attr 'none'", $csp);
         $this->assertStringContainsString("script-src-attr 'none'", $csp);
+        $this->assertStringContainsString("https://zarelafact.com", $csp);
         $this->assertMatchesRegularExpression("~'nonce-[A-Za-z0-9+/=]+'~", $csp);
         $this->assertDoesNotMatchRegularExpression('/\son(?:click|load|error|submit|change)=/i', $response->getContent());
     }

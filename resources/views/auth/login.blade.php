@@ -6,6 +6,7 @@
     <title>{{ $accessType === 'master' ? 'Acceso Master' : 'Acceso de usuarios' }} · GLP Control</title>
     <link rel="icon" type="image/svg+xml" href="{{ asset('favicon.svg') }}">
     <link rel="alternate icon" href="{{ asset('favicon.svg') }}">
+    @include('components.pwa-head')
     <style nonce="{{ $cspNonce ?? '' }}">
         * { box-sizing: border-box; }
         body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; background: radial-gradient(circle at 15% 15%, #173a70 0, #071226 36%, #030817 100%); color: #172033; font-family: Segoe UI, Arial, sans-serif; }
@@ -38,6 +39,15 @@
         .remember { display: flex; flex-direction: row; align-items: center; gap: 8px; margin: 16px 0; color: #334155; font-size: 13px; }
         .remember input { width: auto; }
         .link { display: block; margin-top: 16px; color: #2563eb; text-align: center; text-decoration: none; font-size: 13px; font-weight: 700; }
+        .license-alert { margin: 18px 0; padding: 16px; border: 1px solid #fecdd3; border-radius: 12px; background: linear-gradient(135deg, #fff1f2, #fff); box-shadow: 0 4px 12px #e11d4814; animation: fadeIn .3s ease-out; }
+        .license-alert-header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: #be123c; font-size: 12px; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; }
+        .license-alert-badge { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #e11d48; box-shadow: 0 0 0 3px #fda4af88; }
+        .license-alert-title { font-size: 15px; font-weight: 800; color: #881337; margin: 0 0 6px; }
+        .license-alert-text { font-size: 13px; line-height: 1.5; color: #4c0519; margin: 0 0 12px; }
+        .license-alert-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+        .license-btn-renew { display: inline-block; padding: 8px 14px; border-radius: 8px; background: #e11d48; color: #fff; text-decoration: none; font-size: 12px; font-weight: 800; }
+        .license-btn-contact { display: inline-block; padding: 8px 14px; border-radius: 8px; border: 1px solid #fda4af; background: #fff; color: #9f1239; text-decoration: none; font-size: 12px; font-weight: 700; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
         @media (max-width: 760px) { .shell { max-width: 480px; grid-template-columns: 1fr; } .intro { display: none; } .form-panel { padding: 32px 26px; } }
     </style>
     @include('components.password-styles')
@@ -46,7 +56,7 @@
 <body>
     <main class="shell">
         <section class="intro">
-            <p class="brand">GLP <span>CONTROL</span></p>
+            <p class="brand">GLP <span>CONTROL</span> <span style="font-size:12px;font-weight:700;color:#34d399;vertical-align:middle;margin-left:8px;background:rgba(52,211,153,0.12);padding:2px 7px;border-radius:6px;border:1px solid rgba(52,211,153,0.25);">v{{ config('app.version') }}</span></p>
             <p class="eyebrow">Gestión para estaciones de GLP</p>
             <h1>Control operativo, seguridad y crecimiento.</h1>
             <p>Una sola plataforma para administrar ventas, inventario, caja, facturación, usuarios y licencias.</p>
@@ -76,6 +86,22 @@
                 <div class="status">{{ session('status') }}</div>
             @endif
 
+            @if (session('license_expired_notice'))
+                @php($notice = session('license_expired_notice'))
+                <div class="license-alert" role="alert" aria-live="assertive">
+                    <div class="license-alert-header">
+                        <span class="license-alert-badge"></span>
+                        <span>Licencia vencida · Renovación requerida</span>
+                    </div>
+                    <h2 class="license-alert-title">{{ $notice['company_name'] ?? 'Empresa' }} · La cuenta está inactiva por licencia</h2>
+                    <p class="license-alert-text">{{ $notice['message'] ?? 'La cuenta está inactiva por licencia. Para reactivar el acceso y transferir automáticamente, utilice la opción de renovación.' }}</p>
+                    <div class="license-alert-actions">
+                        <a href="{{ $notice['renewal_url'] ?? (route('home') . '#planes') }}" class="license-btn-renew">Renovar Licencia y Transferir →</a>
+                        <a href="{{ route('home') }}#planes" class="license-btn-contact">Ver planes y renovar</a>
+                    </div>
+                </div>
+            @endif
+
             <form method="post" action="{{ route('login.store') }}">
                 @csrf
                 <input type="hidden" name="access_type" value="{{ $accessType }}">
@@ -95,5 +121,6 @@
             <a class="link" href="{{ route('password.request') }}">¿Olvidó su contraseña?</a>
         </section>
     </main>
+    @include('components.pwa-install')
 </body>
 </html>

@@ -19,6 +19,10 @@ class UserController extends Controller
     {
         $users = User::with(['company', 'station', 'roleRelation'])->where('is_master', false)
             ->when($request->filled('company_id'), fn ($query) => $query->where('company_id', $request->integer('company_id')))
+            ->when($request->filled('q'), function ($query) use ($request) {
+                $term = '%'.$request->string('q').'%';
+                $query->where(fn ($inner) => $inner->where('name', 'like', $term)->orWhere('email', 'like', $term));
+            })
             ->orderBy('name')->paginate(20)->withQueryString();
         return view('master.users.index', [
             'users' => $users, 'companies' => Company::where('active', true)->orderBy('legal_name')->get(),

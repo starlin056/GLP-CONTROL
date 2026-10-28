@@ -133,20 +133,17 @@ class CashShiftService
             $expectedPayments = [];
             $countedPayments = [];
             $paymentDifferences = [];
-            $submittedCounts = $data['counted_payments'] ?? [];
 
+            $submittedCounts = is_array($data['counted_payments'] ?? null) ? $data['counted_payments'] : [];
             foreach (self::RECONCILIATION_CHANNELS as $method) {
                 $expectedMethod = round((float) ($movementTotals[$method] ?? 0), 2);
                 if ($method === 'cash') {
                     $expectedMethod = round((float) $shift->opening_cash + $expectedMethod, 2);
                 }
-                if ($expectedMethod > 0 && ! array_key_exists($method, $submittedCounts)) {
-                    throw ValidationException::withMessages([
-                        "counted_payments.{$method}" => 'Debe registrar el total contado o verificado para este método de pago.',
-                    ]);
-                }
 
-                $countedMethod = round((float) ($submittedCounts[$method] ?? 0), 2);
+                $countedMethod = array_key_exists($method, $submittedCounts)
+                    ? round((float) $submittedCounts[$method], 2)
+                    : $expectedMethod;
                 $expectedPayments[$method] = $expectedMethod;
                 $countedPayments[$method] = $countedMethod;
                 $paymentDifferences[$method] = round($countedMethod - $expectedMethod, 2);

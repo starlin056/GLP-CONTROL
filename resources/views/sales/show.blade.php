@@ -4,11 +4,27 @@
 @section('content')
 @php
     $isLaser = $templateSettings['paper_size'] === 'LASER_80MM';
-    $documentLabel = ['E31'=>'Factura de crédito fiscal electrónica','E32'=>'Factura de consumo electrónica','E33'=>'Nota de débito electrónica','E34'=>'Nota de crédito electrónica','B15'=>'Factura gubernamental','E45'=>'Factura gubernamental electrónica'][$sale->invoice?->document_type] ?? 'Comprobante fiscal electrónico';
+    $documentLabel = [
+        'E31' => 'Factura de crédito fiscal electrónica',
+        'E32' => 'Factura de consumo electrónica',
+        'E33' => 'Nota de débito electrónica',
+        'E34' => 'Nota de crédito electrónica',
+        'E41' => 'Comprobante electrónico de compras',
+        'E43' => 'Comprobante electrónico para gastos menores',
+        'E44' => 'Comprobante electrónico para regímenes especiales',
+        'E45' => 'Factura gubernamental electrónica',
+        'E46' => 'Comprobante electrónico para exportaciones',
+        'E47' => 'Comprobante electrónico para pagos al exterior',
+        'B01' => 'Factura de crédito fiscal (Contingencia)',
+        'B02' => 'Factura de consumo (Contingencia)',
+        'B04' => 'Nota de crédito (Contingencia)',
+        'B14' => 'Comprobante regímenes especiales (Contingencia)',
+        'B15' => 'Factura gubernamental',
+    ][$sale->invoice?->document_type] ?? 'Comprobante fiscal electrónico';
     $company = $sale->station->company;
 @endphp
 
-<div class="invoice-actions mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center"><div><a href="{{ route('sales.index') }}" class="text-sm font-bold text-blue-700">← Volver al punto de venta</a><h1 class="mt-2 text-3xl font-black">{{ $sale->sale_number }}</h1><p class="mt-1 text-sm text-slate-500">Plantilla aplicada: <b>{{ $templateSettings['name'] }}</b> · {{ $isLaser ? 'Recibo láser 80 mm' : $templateSettings['paper_size'] }}</p></div><button type="button" data-print-page class="rounded-xl bg-slate-900 px-4 py-3 text-sm font-bold text-white">Imprimir comprobante</button></div>
+<div class="invoice-actions mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center"><div><a href="{{ route('sales.index') }}" class="text-sm font-bold text-blue-700">← Volver al punto de venta</a><h1 class="mt-2 text-3xl font-black">{{ $sale->sale_number }}</h1><p class="mt-1 text-sm text-slate-500">Plantilla aplicada: <b>{{ $templateSettings['name'] }}</b> · {{ $isLaser ? 'Recibo láser 80 mm' : $templateSettings['paper_size'] }}</p></div><div class="flex flex-wrap gap-2">@if($sale->invoice && ($sale->invoice->ecfDocument?->signed_date || $sale->invoice->ecfDocument?->internal_track_id) && auth()->user()?->can('invoice_control.authorize'))<a href="{{ route('invoice-control.index', ['ref_invoice' => $sale->invoice->id]) }}" class="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-bold text-amber-900">Emitir Nota de Crédito E34</a>@endif<button type="button" data-print-page class="rounded-xl bg-slate-900 px-4 py-3 text-sm font-bold text-white">Imprimir comprobante</button></div></div>
 @if(session('status'))<div class="invoice-actions mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">{{ session('status') }}</div>@endif
 @if($errors->any())<div class="invoice-actions mb-6 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{{ $errors->first() }}</div>@endif
 
@@ -44,14 +60,58 @@
             <div class="invoice-total mt-2 flex justify-between gap-6 border-t-2 pt-2 text-lg font-black"><span>TOTAL:</span><span>RD$ {{ number_format((float)$sale->total,2) }}</span></div>
         </div>
 
-        <section class="mt-5 border-t border-slate-300 pt-4"><p><b>Pago:</b> {{ ['cash'=>'EFECTIVO','card'=>'TARJETA','transfer'=>'TRANSFERENCIA','bonogas'=>'BONOGAS','cheque'=>'CHEQUE'][$sale->payment_method] ?? $sale->payment_method }}</p>@if($sale->payment_reference)<p><b>Código del pago:</b> {{ $sale->payment_reference }}</p>@endif @if($sale->payment_method==='cash')<p>Recibido: RD$ {{ number_format((float)$sale->amount_received,2) }} · Cambio: RD$ {{ number_format((float)$sale->change_due,2) }}</p>@endif</section>
-        @if(config('services.mseller.enabled') && $sale->invoice?->ecfDocument)<div class="mt-3 rounded-xl p-3 text-sm {{ in_array($sale->invoice->ecfDocument->status, ['rejected', 'error'], true) ? 'bg-red-50 text-red-800' : 'bg-blue-50 text-blue-800' }}"><b>e-CF MSeller:</b> {{ strtoupper($sale->invoice->ecfDocument->status) }}@if($sale->invoice->ecfDocument->internal_track_id) · Seguimiento {{ $sale->invoice->ecfDocument->internal_track_id }}@endif @if($sale->invoice->ecfDocument->last_error)<p class="mt-1">{{ $sale->invoice->ecfDocument->last_error }}</p>@endif</div>@endif
+        <section class="mt-5 border-t border-slate-300 pt-4"><p><b>Pago:</b> {{ ['cash'=>'EFECTIVO','card'=>'TARJETA','transfer'=>'TRANSFERENCIA','bonogas'=>'BONOGAS','cheque'=>'CHEQUE','credit'=>'CRÉDITO'][$sale->payment_method] ?? $sale->payment_method }}</p>@if($sale->payment_reference)<p><b>Código del pago:</b> {{ $sale->payment_reference }}</p>@endif @if($sale->payment_method==='cash')<p>Recibido: RD$ {{ number_format((float)$sale->amount_received,2) }} · Cambio: RD$ {{ number_format((float)$sale->change_due,2) }}</p>@endif @if($sale->payment_method==='credit')<p>Condición: factura a crédito {{ $sale->invoice?->ncf }}.</p>@endif</section>
+        @php
+            $ecfDoc = $sale->invoice?->ecfDocument;
+            $ecfProviderLabel = config('services.zarelafact.provider') === 'zarelafact' ? 'ZarelaFact' : 'MSeller';
+            $isContingency = (bool) ($sale->invoice?->is_contingency || $ecfDoc?->is_contingency);
+        @endphp
+        @if($isContingency)
+            <div class="mt-3 rounded-xl border border-amber-400 bg-amber-50 p-3 text-xs font-bold text-amber-950">
+                COMPROBANTE EMITIDO EN CONTINGENCIA (Decreto 587-24 / Norma 01-2020) — Pendiente de validación definitiva en DGII.
+            </div>
+        @endif
+        @if($ecfDoc)
+            <div class="mt-3 rounded-xl p-3 text-sm {{ in_array($ecfDoc->status, ['rejected', 'error'], true) ? 'bg-red-50 text-red-800' : 'bg-blue-50 text-blue-800' }}">
+                <b>e-CF ({{ $ecfProviderLabel }}):</b> {{ strtoupper($ecfDoc->status) }}@if($ecfDoc->mseller_status) ({{ $ecfDoc->mseller_status }})@endif @if($ecfDoc->internal_track_id) · Seguimiento {{ $ecfDoc->internal_track_id }}@endif
+                @if($ecfDoc->security_code || $ecfDoc->signed_date)
+                    <div class="mt-1.5 border-t border-blue-200/70 pt-1.5 text-xs">
+                        @if($ecfDoc->security_code)<span class="mr-3"><b>Código de Seguridad:</b> {{ $ecfDoc->security_code }}</span>@endif
+                        @if($ecfDoc->signed_date)<span><b>Fecha Firma:</b> {{ $ecfDoc->signed_date }}</span>@endif
+                    </div>
+                @endif
+                @if($ecfDoc->last_error)<p class="mt-1 font-semibold">{{ $ecfDoc->last_error }}</p>@endif
+            </div>
+        @endif
 
-        <footer class="mt-6 flex items-end justify-between gap-4 border-t border-slate-300 pt-4 text-center text-xs"><div class="flex-1"><p class="font-bold">{{ $templateSettings['footer_text'] }}</p><p class="mt-1 text-slate-500">Documento emitido por {{ $sale->cashier->name }}</p><p class="text-slate-500">Conserve este comprobante para su verificación.</p></div>@if($templateSettings['show_qr'] && $qrDataUri)<div><img class="invoice-qr mx-auto h-20 w-20" src="{{ $qrDataUri }}" alt="QR de verificación"><p class="mt-1 text-[9px] text-slate-500">Verificar factura</p></div>@endif</footer>
+        <footer class="mt-6 flex items-end justify-between gap-4 border-t border-slate-300 pt-4 text-center text-xs"><div class="flex-1"><p class="font-bold">{{ $templateSettings['footer_text'] }}</p>@if($ecfDoc?->security_code)<p class="mt-1 font-mono font-bold text-slate-800">Código de Seguridad: {{ $ecfDoc->security_code }}@if($ecfDoc->signed_date) · Firma: {{ $ecfDoc->signed_date }}@endif</p>@endif<p class="mt-1 text-slate-500">Documento emitido por {{ $sale->cashier->name }}</p><p class="text-slate-500">Conserve este comprobante para su verificación.</p></div>@if($templateSettings['show_qr'] && $qrDataUri)<div><img class="invoice-qr mx-auto h-20 w-20" src="{{ $qrDataUri }}" alt="QR de verificación"><p class="mt-1 text-[9px] text-slate-500">{{ $ecfDoc?->qr_url ? 'Consulta oficial DGII' : 'Verificar factura' }}</p></div>@endif</footer>
 
         @if($sale->status==='voided')<div class="mt-5 border border-red-300 bg-red-50 p-3 text-center font-bold text-red-800">Motivo de anulación: {{ $sale->void_reason }}<br>{{ $sale->voided_at?->format('d/m/Y H:i') }}</div>@endif
     </div>
 </article>
+
+@if($sale->payment_method === 'credit' && $sale->invoice?->receivable)
+    @php($creditAccount = $sale->invoice->receivable)
+    <section class="invoice-actions mx-auto mt-6 max-w-4xl rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+        <p class="text-xs font-bold uppercase tracking-widest text-blue-600">Cuenta por cobrar de esta factura</p>
+        <h2 class="mt-1 text-xl font-black">{{ $sale->invoice->ncf }} · {{ $sale->sale_number }}</h2>
+        <p class="mt-2 text-sm text-slate-500">Los cobros quedan aplicados a este comprobante emitido a crédito.</p>
+        <p class="mt-4 text-2xl font-black">Saldo RD$ {{ number_format((float) $creditAccount->movements->sum('amount'), 2) }}</p>
+        <ul class="mt-4 space-y-2 text-sm">
+            @forelse($creditAccount->allocations as $allocation)
+                @if($allocation->receipt)
+                    <li class="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2">
+                        <span>{{ $allocation->receipt->number }} · {{ $allocation->receipt->received_at?->format('d/m/Y H:i') }} · {{ ['cash'=>'Efectivo','card'=>'Tarjeta','transfer'=>'Transferencia','bonogas'=>'BONOGAS','cheque'=>'Cheque'][$allocation->receipt->payment_method] ?? $allocation->receipt->payment_method }}</span>
+                        <b>RD$ {{ number_format((float) $allocation->amount, 2) }}</b>
+                    </li>
+                @endif
+            @empty
+                <li class="text-slate-500">Todavía no hay cobros aplicados a esta factura.</li>
+            @endforelse
+        </ul>
+        <a class="mt-4 inline-flex rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white" href="{{ route('receivables.show', $creditAccount) }}">Ver cuenta por cobrar</a>
+    </section>
+@endif
 
 @if($sale->status==='completed' && $sale->shift->status==='open')
 <section class="void-panel mx-auto mt-6 max-w-4xl overflow-hidden rounded-3xl border border-red-200 bg-white shadow-sm">

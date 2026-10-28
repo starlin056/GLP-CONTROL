@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Company;
+use App\Models\Customer;
 use App\Models\CustomerTaxProfile;
 use App\Models\Dispenser;
 use App\Models\InvoiceTemplate;
@@ -21,17 +22,16 @@ class RncLookupTest extends TestCase
     {
         [$user, $station] = $this->setupUser();
         Http::fake([
-            'api-dgii.dominicantechnology.com/*' => Http::response([
-                'exito' => true,
-                'fuente' => 'Interna',
-                'data' => [
-                    'rnc' => '133626268',
-                    'razon_social' => 'RAXLOR SYSTEMS SRL',
-                    'actividad_economica' => 'DISEÑO Y DESARROLLO DE SOFTWARE',
-                    'fecha_inicio' => '04/02/2026',
-                    'estado' => 'ACTIVO',
-                    'regimen_pago' => 'NORMAL',
-                ],
+            'rnc.megaplus.com.do/*' => Http::response([
+                'error' => false,
+                'codigo_http' => 200,
+                'mensaje' => 'Consulta Exitosa',
+                'nombre_razon_social' => 'RAXLOR SYSTEMS SRL',
+                'nombre_comercial' => 'RAXLOR',
+                'estado' => 'ACTIVO',
+                'actividad_economica' => 'DISEÑO Y DESARROLLO DE SOFTWARE',
+                'regimen_de_pagos' => 'NORMAL',
+                'rnc_consultado' => '133626268',
             ], 200),
         ]);
 
@@ -44,11 +44,41 @@ class RncLookupTest extends TestCase
         $profile = CustomerTaxProfile::firstOrFail();
         $this->assertSame($user->company_id, $profile->company_id);
         $this->assertSame('rnc', $profile->identification_type);
-        $this->assertSame('04/02/2026', $profile->started_at->format('d/m/Y'));
+        $this->assertSame('NORMAL', $profile->payment_regime);
         $this->assertSame($profile->id, $response->json('id'));
 
         $this->actingAs($user)->getJson(route('sales.customer-rnc', ['customer_tax_id' => '133626268']))->assertOk();
         Http::assertSentCount(1);
+    }
+
+    public function test_inactive_rnc_is_rejected(): void
+    {
+        [$user] = $this->setupUser();
+        Http::fake([
+            'rnc.megaplus.com.do/*' => Http::response([
+                'error' => false,
+                'nombre_razon_social' => 'EMPRESA SUSPENDIDA',
+                'estado' => 'SUSPENDIDO',
+            ], 200),
+        ]);
+
+        $this->actingAs($user)->getJson(route('sales.customer-rnc', ['customer_tax_id' => '101010101']))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('customer_tax_id');
+    }
+
+    public function test_unknown_rnc_is_not_saved_as_a_customer(): void
+    {
+        [$user] = $this->setupUser();
+        Http::fake([
+            'rnc.megaplus.com.do/*' => Http::response(['error' => true, 'mensaje' => 'No encontrado'], 404),
+        ]);
+
+        $this->actingAs($user)->post(route('customers.store'), [
+            'type' => 'business', 'legal_name' => 'No existe', 'tax_id' => '130718296',
+        ])->assertSessionHasErrors('tax_id');
+
+        $this->assertSame(0, Customer::count());
     }
 
     private function setupUser(): array

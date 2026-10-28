@@ -24,12 +24,13 @@ class CreateMasterUser extends Command
         }
 
         $temporaryPassword = Str::password(20);
-        User::create([
+        $user = User::create([
             'name' => (string) $this->option('name'), 'email' => $email, 'password' => $temporaryPassword,
             'company_id' => null, 'station_id' => null, 'role' => 'master', 'role_id' => null,
-            'active' => true, 'is_master' => true, 'must_change_password' => true,
+            'active' => true, 'must_change_password' => true,
             'temporary_password_expires_at' => now()->addHours(config('security.passwords.temporary_lifetime_hours', 24)),
         ]);
+        $user->forceFill(['is_master' => true])->save();
 
         $this->info('Cuenta Master creada.');
         $this->line("Correo: {$email}");

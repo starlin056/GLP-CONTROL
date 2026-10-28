@@ -6,7 +6,7 @@ return [
     'hsts' => env('SECURITY_HSTS_ENABLED', true),
     'payment_origins' => array_values(array_filter(array_map(
         'trim',
-        explode(',', (string) env('SECURITY_PAYMENT_ORIGINS', ''))
+        explode(',', (string) env('SECURITY_PAYMENT_ORIGINS', 'https://api.zarelafact.com,https://zarelafact.com'))
     ))),
     'passwords' => [
         'check_compromised' => (bool) env('SECURITY_PASSWORD_COMPROMISED_CHECK', false),
@@ -15,6 +15,8 @@ return [
     'mfa' => [
         'required' => (bool) env('SECURITY_MFA_REQUIRED', true),
         'session_lifetime_minutes' => (int) env('SECURITY_MFA_SESSION_MINUTES', 30),
+        'device_remember_enabled' => (bool) env('SECURITY_MFA_DEVICE_REMEMBER_ENABLED', true),
+        'device_remember_days' => (int) env('SECURITY_MFA_DEVICE_REMEMBER_DAYS', 30),
         'required_roles' => ['owner', 'admin', 'supervisor'],
         'required_permissions' => [
             'purchases.approve',

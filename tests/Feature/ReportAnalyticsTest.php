@@ -112,6 +112,11 @@ class ReportAnalyticsTest extends TestCase
         $this->assertGreaterThan(0, $report['estimated_loss']);
         $this->assertTrue($report['findings']->contains(fn ($finding) => $finding['title'] === 'Diferencia física relevante en tanque'));
         $this->assertTrue($report['findings']->contains(fn ($finding) => $finding['title'] === 'Mantenimiento vencido'));
+        $this->assertSame(0.0, $report['credit']['charged']);
+        $this->assertSame(0.0, $report['credit']['collected']);
+        $this->assertSame(0, $report['credit']['open_count']);
+        $this->assertCount(1, $report['active_days']);
+        $this->assertLessThanOrEqual(6, $report['trend']->count());
     }
 
     public function test_report_route_uses_allowed_period_and_renders_executive_sections(): void
@@ -124,7 +129,10 @@ class ReportAnalyticsTest extends TestCase
             ->assertSee('Centro de control ejecutivo')
             ->assertSee('Resumen inteligente')
             ->assertSee('Acciones prioritarias')
-            ->assertSee('Ventas por día');
+            ->assertSee('Ventas por día')
+            ->assertSee('Facturación a crédito')
+            ->assertSee('Cobros aplicados a facturas')
+            ->assertSee('Facturas pendientes');
     }
 
     private function stationFixture(): array

@@ -53,6 +53,7 @@ class User extends Authenticatable
     public function roleRelation(): BelongsTo { return $this->belongsTo(Role::class, 'role_id'); }
     public function licenseAssignments(): HasMany { return $this->hasMany(LicenseAssignment::class); }
     public function creator(): BelongsTo { return $this->belongsTo(User::class, 'created_by'); }
+    public function trustedDevices(): HasMany { return $this->hasMany(UserTrustedDevice::class); }
 
     public function hasPermission(string $permission): bool
     {
@@ -76,7 +77,7 @@ class User extends Authenticatable
      */
     protected $fillable = [
         'name', 'email', 'password', 'company_id', 'station_id', 'role', 'role_id', 'active',
-        'is_master', 'must_change_password', 'password_changed_at', 'temporary_password_expires_at',
+        'must_change_password', 'password_changed_at', 'temporary_password_expires_at',
         'last_login_at', 'two_factor_secret', 'two_factor_recovery_codes', 'two_factor_confirmed_at',
         'two_factor_last_timestep',
         'created_by',

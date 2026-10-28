@@ -10,8 +10,11 @@ class EnsureTenantUser
 {
     public function handle(Request $request, Closure $next): Response
     {
-        if ($request->user()?->is_master) return redirect()->route('master.dashboard');
-        abort_unless($request->user()?->company_id && $request->user()?->station_id, 403);
+        $user = $request->user();
+        if ($user?->is_master) return redirect()->route('master.dashboard');
+        abort_unless($user?->company_id && $user?->station_id, 403);
+        $user->loadMissing('station');
+        abort_unless($user->station && (int) $user->station->company_id === (int) $user->company_id, 403);
         return $next($request);
     }
 }

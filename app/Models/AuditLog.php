@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
 class AuditLog extends Model
 {
     public $timestamps = false;
-    protected $fillable = ['company_id', 'station_id', 'user_id', 'action', 'module', 'auditable_type', 'auditable_id', 'metadata', 'ip_address', 'user_agent', 'previous_hash', 'integrity_hash', 'created_at'];
+    protected $fillable = ['company_id', 'target_company_id', 'station_id', 'user_id', 'action', 'module', 'auditable_type', 'auditable_id', 'metadata', 'ip_address', 'user_agent', 'previous_hash', 'integrity_hash', 'created_at'];
     protected function casts(): array { return ['metadata' => 'array', 'created_at' => 'datetime']; }
     public function user(): BelongsTo { return $this->belongsTo(User::class); }
     public function company(): BelongsTo { return $this->belongsTo(Company::class); }

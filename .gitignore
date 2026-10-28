@@ -12,6 +12,17 @@
 /.phpunit.cache
 /.vscode
 /.zed
+/.cursor
+/.agents
+/.agent
+/skills
+/.gemini
+*.p12
+*.pfx
+*.pem
+*.key
+*.sql
+!database/sql/*.sql
 /auth.json
 /node_modules
 /public/build

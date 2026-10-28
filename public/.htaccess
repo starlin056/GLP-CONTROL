@@ -30,8 +30,28 @@
     </IfModule>
 </FilesMatch>
 
-<IfModule mod_headers.c>
-    Header always unset X-Powered-By
+ServerSignature Off
+
+<IfModule mod_mime.c>
+    # Manifest de la PWA: tipo MIME correcto (Chrome avisa si llega como text/plain)
+    AddType application/manifest+json .webmanifest
+    AddType image/x-icon .ico
 </IfModule>
 
-ServerSignature Off
+# El manifest debe revalidarse siempre (evita manifests viejos en cache)
+<IfModule mod_headers.c>
+    Header always unset X-Powered-By
+
+    # El service worker nunca debe servirse desde la cache del navegador:
+    # si se queda cacheado, los usuarios siguen ejecutando la version con el
+    # bug de cache.addAll() y no reciben la correccion.
+    <Files "sw.js">
+        Header set Cache-Control "no-cache, no-store, must-revalidate"
+        Header set Pragma "no-cache"
+        Header set Service-Worker-Allowed "/"
+    </Files>
+
+    <FilesMatch "\.(json|webmanifest)$">
+        Header set Cache-Control "no-cache, must-revalidate"
+    </FilesMatch>
+</IfModule>

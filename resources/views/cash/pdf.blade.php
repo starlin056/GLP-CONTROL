@@ -98,6 +98,25 @@
         </div>
     </section>
 
+    @if(!empty($ecfSummary['by_type']))
+    <section class="section">
+        <h2>Conciliación Fiscal e-CF del Turno</h2>
+        <div class="box">
+            <p>
+                <b>Aceptados/Recibidos:</b> {{ $ecfSummary['accepted'] }} |
+                <b>En proceso:</b> {{ $ecfSummary['processing'] }} |
+                <b>Contingencia:</b> {{ $ecfSummary['contingency'] }} |
+                <b>Error/Rechazo:</b> {{ $ecfSummary['errors'] }}
+            </p>
+            <p class="muted" style="margin-top:4px;">
+                @foreach($ecfSummary['by_type'] as $docCode => $meta)
+                    <b>{{ $docCode }}:</b> {{ $meta['count'] }} (RD$ {{ number_format($meta['total'], 2) }})@if(!$loop->last) · @endif
+                @endforeach
+            </p>
+        </div>
+    </section>
+    @endif
+
     <section class="section">
         <h2>Conciliación de dispensadores</h2>
         <div class="box">

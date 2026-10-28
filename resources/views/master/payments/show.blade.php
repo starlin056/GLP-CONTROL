@@ -96,6 +96,41 @@
             </div>
         </form>
     </section>
+@elseif (in_array($order->status, ['pending_payment', 'pending_review', 'payment_rejected'], true))
+    <section class="mt-6 rounded-2xl border border-red-200 bg-red-50/60 p-6 shadow-sm">
+        <p class="text-xs font-bold uppercase tracking-widest text-red-700">Cancelación de Solicitud</p>
+        <h3 class="mt-1 text-xl font-black text-red-950">Cancelar esta solicitud pendiente</h3>
+        <p class="mt-2 max-w-3xl text-sm text-red-900 leading-relaxed">
+            Si el cliente desistió de la contratación, los datos fueron incorrectos o la orden quedó duplicada, puede cancelarla aquí. Esto anulará la solicitud, liberará el cupo de registros y no generará facturación ni licencia.
+        </p>
+        <form method="post" action="{{ route('master.payments.cancel', $order) }}" class="mt-5 grid gap-4 lg:grid-cols-3">
+            @csrf
+            <label class="lg:col-span-2">
+                <span class="text-xs font-bold uppercase tracking-wider text-slate-700">Motivo de la cancelación</span>
+                <input name="cancellation_reason" value="{{ old('cancellation_reason') }}" placeholder="Ej: Solicitud duplicada / Desistimiento del cliente" class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-3 text-sm font-semibold text-slate-900" maxlength="1000">
+            </label>
+            <label>
+                <span class="text-xs font-bold uppercase tracking-wider text-slate-700">Contraseña Master</span>
+                <input type="password" name="admin_password" required autocomplete="current-password" class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-3 text-sm font-semibold text-slate-900">
+            </label>
+            <div class="lg:col-span-3 flex justify-end">
+                <button type="submit" class="rounded-xl bg-red-600 px-6 py-3 font-black text-white hover:bg-red-700 transition shadow-sm cursor-pointer">
+                    Confirmar y Cancelar Solicitud
+                </button>
+            </div>
+        </form>
+    </section>
+@elseif ($order->status === 'cancelled')
+    <section class="mt-6 rounded-2xl border border-slate-300 bg-slate-100 p-6">
+        <p class="text-xs font-bold uppercase tracking-widest text-slate-500">Estado de la Solicitud</p>
+        <h3 class="mt-1 text-xl font-black text-slate-800">Orden Cancelada</h3>
+        <p class="mt-2 text-sm text-slate-600">Esta solicitud comercial fue cancelada por la administración. No se generó empresa ni licencia activa.</p>
+        @if ($order->notes)
+            <div class="mt-4 whitespace-pre-line rounded-xl bg-white p-4 text-xs font-mono text-slate-800 border border-slate-200">
+                {{ $order->notes }}
+            </div>
+        @endif
+    </section>
 @elseif (in_array($order->status, ['refunded', 'disputed', 'reversed'], true))
     <section class="mt-6 rounded-2xl border border-red-200 bg-red-50 p-6">
         <p class="text-xs font-bold uppercase tracking-widest text-red-700">Incidencia financiera registrada</p>

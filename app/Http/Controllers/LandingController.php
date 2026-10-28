@@ -15,10 +15,12 @@ class LandingController extends Controller
                 'code' => $plan->code,
                 'name' => $plan->name,
                 'price' => (float) $plan->price,
-                'period' => $plan->billing_period_days.' días',
+                'annual_price' => $plan->listedAnnualPrice(),
+                'period' => 'cada '.$plan->monthlyDays().' días',
                 'description' => $plan->description,
                 'users' => $plan->max_users,
                 'stations' => $plan->max_stations === 1 ? '1 estación' : "Hasta {$plan->max_stations} estaciones",
+                'max_fiscal_invoices' => $plan->max_fiscal_invoices,
                 'featured' => $plan->featured,
                 'features' => $plan->features ?? [],
             ])->all()
@@ -28,6 +30,9 @@ class LandingController extends Controller
             'services' => config('commercial.services'),
             'advantages' => config('commercial.advantages'),
             'considerations' => config('commercial.considerations'),
+            'problems' => config('commercial.problems'),
+            'steps' => config('commercial.steps'),
+            'faqs' => config('commercial.faqs'),
             'plans' => $plans,
         ]);
     }

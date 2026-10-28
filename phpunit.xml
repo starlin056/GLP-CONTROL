@@ -34,6 +34,8 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="RNC_LOOKUP_ENFORCE_VERIFICATION" value="false"/>
+        <env name="MSELLER_ENABLED" value="false"/>
+        <env name="ZARELAFACT_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
     </php>
 </phpunit>

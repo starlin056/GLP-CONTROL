@@ -28,6 +28,7 @@ class CheckoutOrderNotification extends Notification implements ShouldQueue
             'payment_refunded' => ['Reembolso registrado', 'Se registró el reembolso y la licencia quedó suspendida. Contacte a soporte si necesita una aclaración.'],
             'payment_chargeback' => ['Pago en disputa', 'Se registró un contracargo y la licencia quedó suspendida mientras se revisa el caso.'],
             'payment_reversed' => ['Pago reversado', 'El pago fue reversado y la licencia quedó suspendida.'],
+            'order_cancelled' => ['Solicitud cancelada', 'Su solicitud de orden comercial ha sido cancelada por la administración. Puede realizar una nueva solicitud cuando lo desee.'],
             default => ['Orden creada', 'Su orden fue creada. Complete el método de pago seleccionado para continuar.'],
         };
 

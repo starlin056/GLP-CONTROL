@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Nueva contraseña · GLP Control</title>
+    @include('components.pwa-head')
     <style nonce="{{ $cspNonce ?? '' }}">
         body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #f4f7fb; color: #172033; font-family: Segoe UI, Arial, sans-serif; }
         .box { width: min(540px, calc(100% - 40px)); padding: 34px; border-radius: 15px; background: #fff; box-shadow: 0 15px 40px #17203318; }
@@ -39,5 +40,6 @@
             <button class="submit">Guardar contraseña</button>
         </form>
     </main>
+    @include('components.pwa-install')
 </body>
 </html>

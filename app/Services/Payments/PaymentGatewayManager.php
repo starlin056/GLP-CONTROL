@@ -10,11 +10,12 @@ class PaymentGatewayManager
     /** @var array<string, PaymentGateway> */
     private array $gateways;
 
-    public function __construct(BankTransferGateway $bankTransfer, CardNetGateway $cardNet)
+    public function __construct(BankTransferGateway $bankTransfer, CardNetGateway $cardNet, PayPalGateway $payPal)
     {
         $this->gateways = [
             $bankTransfer->key() => $bankTransfer,
             $cardNet->key() => $cardNet,
+            $payPal->key() => $payPal,
         ];
     }
 

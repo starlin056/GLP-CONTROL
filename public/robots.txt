@@ -1,2 +1,32 @@
 User-agent: *
-Disallow:
+Allow: /
+Allow: /politica-de-seguridad
+Allow: /politica-de-privacidad
+Allow: /terminos-y-condiciones
+Allow: /login
+Allow: /checkout/
+
+Disallow: /dashboard
+Disallow: /cash
+Disallow: /sales
+Disallow: /inventory
+Disallow: /purchases
+Disallow: /suppliers
+Disallow: /dispensers
+Disallow: /reports
+Disallow: /company
+Disallow: /users
+Disallow: /audit
+Disallow: /profile
+Disallow: /maintenance
+Disallow: /invoice-control
+Disallow: /master
+Disallow: /system-updates
+Disallow: /two-factor
+Disallow: /change-password
+Disallow: /forgot-password
+Disallow: /reset-password
+Disallow: /verify/
+Disallow: /checkout/status/
+
+Sitemap: https://peguerogas.com/sitemap.xml

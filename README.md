@@ -1,369 +1,366 @@
 # GLP Control
 
-**Software comercial para estaciones de GLP**
+**Plataforma SaaS Multi-Empresa para Estaciones de GLP con Facturación Electrónica DGII (Ley 32-23)**
 
-Controle cada galón, cada venta y cada decisión desde una plataforma centralizada para la operación completa de la estación.
+Control integral de despacho en pista, tanques de GLP, dispensadores, turnos de caja, inventario, compras, cuentas por cobrar, licenciamiento comercial y facturación electrónica nativa autorizada por la DGII.
 
-![GLP Control — portada del sistema](portada.png)
+![GLP Control — Portada del Sistema](portada.png)
 
-## Tabla de contenidos
-
-1. [Qué es](#qué-es)
-2. [Módulos del sistema](#módulos-del-sistema)
-3. [Arquitectura](#arquitectura)
-4. [Stack tecnológico](#stack-tecnológico)
-5. [Seguridad](#seguridad)
-6. [Instalación local (XAMPP)](#instalación-local-xampp)
-7. [Verificación](#verificación)
-8. [Continuar el desarrollo](#continuar-el-desarrollo)
-9. [Producción y Hostinger](#producción-y-hostinger)
-10. [Documentación](#documentación)
-11. [Advertencias](#advertencias)
+[![PHP Version](https://img.shields.io/badge/PHP-8.2%2B-777BB4?style=flat-square&logo=php&logoColor=white)](https://php.net)
+[![Laravel Version](https://img.shields.io/badge/Laravel-12.x-FF2D20?style=flat-square&logo=laravel&logoColor=white)](https://laravel.com)
+[![Tailwind CSS](https://img.shields.io/badge/TailwindCSS-4.x-38B2AC?style=flat-square&logo=tailwind-css&logoColor=white)](https://tailwindcss.com)
+[![Vite](https://img.shields.io/badge/Vite-7.x-646CFF?style=flat-square&logo=vite&logoColor=white)](https://vitejs.dev)
+[![DGII Compliance](https://img.shields.io/badge/DGII_e--CF-Ley_32--23_%7C_Dec._587--24-059669?style=flat-square)](https://dgii.gov.do)
+[![PWA Ready](https://img.shields.io/badge/PWA-Ready-5A0FC8?style=flat-square&logo=pwa&logoColor=white)](https://web.dev/progressive-web-apps/)
+[![Test Suite](https://img.shields.io/badge/Tests-180%20passed%20%7C%201%2C353%20assertions-success?style=flat-square)](tests)
 
 ---
 
-## Qué es
+## Tabla de Contenidos
 
-GLP Control es una plataforma web **multiempresa** para administrar estaciones de gas licuado de petróleo. Centraliza ventas, inventario, dispensadores, compras, caja, facturación, mantenimiento, reportes, auditoría, usuarios, roles, licencias y contratación comercial.
+1. [Descripción General](#descripción-general)
+2. [Módulos Principales del Sistema](#módulos-principales-del-sistema)
+3. [Facturación Electrónica DGII (e-CF)](#facturación-electrónica-dgii-e-cf)
+4. [Esquema Comercial y Licenciamiento](#esquema-comercial-y-licenciamiento)
+5. [Arquitectura y Seguridad](#arquitectura-y-seguridad)
+6. [Requisitos del Sistema](#requisitos-del-sistema)
+7. [Instalación Local](#instalación-local)
+8. [Despliegue en Producción (Hostinger / VPS)](#despliegue-en-producción-hostinger--vps)
+9. [Pruebas Automatizadas](#pruebas-automatizadas)
+10. [Estructura del Proyecto](#estructura-del-proyecto)
+11. [Documentación Adicional](#documentación-adicional)
 
-Hay dos tipos de acceso:
+---
 
-| Tipo | Alcance |
+## Descripción General
+
+**GLP Control** es una solución ERP y Punto de Venta (POS) multi-inquilino (*multi-tenant*) de grado industrial, diseñada exclusivamente para la comercialización de gas licuado de petróleo (GLP) al por menor y mayor en la República Dominicana.
+
+La plataforma resuelve la complejidad operativa y regulatoria del sector:
+- **Aislamiento Multi-Empresa Estricto**: Cada estación u operadora gestiona sus propios datos comerciales, usuarios, estaciones, dispensadores y configuraciones fiscales.
+- **Acceso Master Global**: Un panel administrativo independiente para gestionar el ecosistema SaaS, cobro de licencias, cupos fiscales, planes comerciales, aprobaciones de pago y auditoría global.
+- **Punto de Venta de Alta Velocidad (POS)**: Despacho ágil en pista con emisión síncrona de comprobantes e-CF en menos de 6 segundos, tickets térmicos con código QR firmado y código de seguridad oficial.
+- **Cumplimiento Tributario Integral**: Implementación estricta de la **Ley 32-23 de Facturación Electrónica**, el **Decreto 587-24** y la **Norma General 01-2020** de la DGII.
+
+---
+
+## Módulos Principales del Sistema
+
+| Módulo | Alcance y Funcionalidad |
 |---|---|
-| **Master** | Administra el producto: empresas, licencias, planes, pagos, roles globales y auditoría. No pertenece a una empresa. |
-| **Usuario de empresa** | Opera solo los datos de su empresa y estación, según rol, licencia activa y permisos. |
-
-La landing pública (`/`) presenta el producto, planes en DOP y el flujo de contratación. El panel autenticado concentra la operación diaria de la estación.
-
----
-
-## Módulos del sistema
-
-| Módulo | Qué cubre |
-|---|---|
-| **Panel principal** | Resumen de estación, tanque, inventario teórico, ventas del día y estado operativo. |
-| **Ventas / POS** | Registro de ventas, facturas y verificación pública mediante QR. |
-| **Inventario y tanques** | Lecturas físicas, inventario teórico, reservas, ajustes autorizados y alertas. |
-| **Dispensadores** | Código, estado, totalizadores, calibración y precio por galón. |
-| **Compras** | Borradores, aprobación, recepción, costos y documentos privados. |
-| **Proveedores** | Alta, datos fiscales, contacto y activación/desactivación. |
-| **Turnos y caja** | Apertura, movimientos, conciliación y cierre sin diferencias. |
-| **Facturación** | Plantillas, control fiscal, verificación y datos de empresa. |
-| **Mantenimiento** | Tareas preventivas, recordatorios y seguimiento. |
-| **Reportes** | Análisis operativo y comercial de la estación. |
-| **Empresa / usuarios** | Perfil de empresa, usuarios, roles y permisos por módulo. |
-| **Auditoría** | Trazabilidad de acciones sensibles (global Master y por empresa). |
-| **Master comercial** | Empresas, licencias, planes, checkout, transferencias y activaciones. |
-| **Seguridad de acceso** | Auth, MFA, cambio obligatorio de contraseña y licencias controladas. |
-
-### Flujo comercial (sitio público)
-
-1. El cliente elige un plan activo.
-2. Registra responsable, empresa y estación.
-3. Paga por transferencia bancaria y sube el comprobante.
-4. Master revisa y aprueba.
-5. El sistema crea de forma idempotente empresa, estación, licencia, administrador y asiento.
-
-CardNET está preparado a nivel de abstracción, pero permanece **deshabilitado** hasta afiliación, cliente certificado y certificación oficial.
+| **Punto de Venta (POS en Pista)** | Despacho por galones o monto en RD\$, selección de dispensador/tanque, cálculo automático de ITBIS, verificación obligatoria de RNC para ventas $\ge$ RD\$ 250,000 en E32 y tickets térmicos de 80 mm. |
+| **Facturación e-CF** | Emisión oficial, consulta de estatus, anulación de secuencias no utilizadas (`ANECF`), sincronización en lote y asistente de certificación asistida. |
+| **Turnos y Caja** | Apertura con fondo base, movimientos de entrada/salida, arqueo ciego, conciliación por método de pago (efectivo, tarjetas, transferencias, crédito) y **tarjeta de conciliación fiscal e-CF del turno**. |
+| **Inventario y Tanques** | Medición física de tanques horizontales cilíndricos, cálculo de galones teóricos, calibración geométrica, mermas operativas y alertas preventivas de nivel crítico. |
+| **Dispensadores y Mangueras** | Monitoreo de totalizadores electrónicos y mecánicos, precios configurables por galón, control de estados (disponible, en servicio, calibración, inactivo) y registro de lecturas. |
+| **Clientes y Cuentas por Cobrar** | Padrón de clientes con validación automática en DGII, límites de crédito, plazos de pago, registro de recibos de cobro y amortización de facturas a crédito. |
+| **Cotizaciones** | Creación de propuestas comerciales con precios y descuentos por galón, historial de estados y **conversión a factura de venta en un solo clic** sin duplicidad. |
+| **Compras y Proveedores** | Órdenes de compra de GLP a granel, recepción de camiones cisterna, actualización automática del costo promedio por galón y cuentas por pagar. |
+| **Mantenimiento** | Control preventivo y correctivo de dispensadores, válvulas, bombas y extintores, con notificaciones programadas. |
+| **Reportes y Analítica** | Indicadores de ventas por turno, día y mes, galones despachados, márgenes brutos, comparativas entre dispensadores y exportación tabular. |
+| **Panel Master SaaS** | Aprovisionamiento de empresas, asignación de planes, licencias comerciales, catálogo de módulos (`SystemModule`), registro de pagos y auditoría centralizada. |
 
 ---
 
-## Arquitectura
+## Facturación Electrónica DGII (e-CF)
+
+GLP Control integra un motor multi-tenant para facturación electrónica conforme a los requerimientos de la Dirección General de Impuestos Internos (DGII):
+
+```mermaid
+flowchart LR
+    A[Venta POS en Pista] --> B[EcfPayloadBuilder]
+    B --> C{Umbral RD$ 250k?}
+    C -->|Sí / Requiere RNC| D[Validador MegaPlus DGII]
+    C -->|No / Consumo Final| E[Generación E32 1-a-1]
+    D --> E
+    E --> F[MSellerEcfService]
+    F --> G[Cifrado TLS + Token Seguro]
+    G --> H[MSeller e-CF / DGII]
+    H --> I[Respuesta con QR y Cód. Seguridad]
+    I --> J[Impresión Ticket Térmico 80mm]
+```
+
+### 1. Los 10 Tipos Oficiales de e-CF Soportados
+- **E31** — Factura de Crédito Fiscal Electrónica.
+- **E32** — Factura de Consumo Electrónica (MSeller gestiona el RFCE 1-a-1 y resguardo XML de 10 años).
+- **E33** — Nota de Débito Electrónica.
+- **E34** — Nota de Crédito Electrónica (con cálculo automático de plazo > 30 días según normativa).
+- **E41** — Compras Electrónicas.
+- **E43** — Gastos Menores Electrónico.
+- **E44** — Regímenes Especiales de Tributación Electrónico.
+- **E45** — Gubernamental Electrónico.
+- **E46** — Exportaciones Electrónico.
+- **E47** — Pagos al Exterior Electrónico.
+
+### 2. Validador Oficial de RNC en Línea
+- Integración nativa con la API oficial del padrón de contribuyentes de la DGII (vía MegaPlus).
+- **Inmutabilidad legal**: Al consultar el RNC, la **Razón Social Legal** (`legal_name`) se autocompleta con el nombre registrado en la DGII y se bloquea contra edición manual.
+- Los clientes solo pueden modificar datos comerciales (`trade_name`, dirección, teléfono), garantizando que no se emitan e-CF con razones sociales alteradas.
+- Una vez la estación entra en producción electrónica, el RNC queda estrictamente bloqueado.
+
+### 3. Carga Segura de Certificados Digitales `.p12` / `.pfx`
+- Formulario de instalación directa en [`/company`](file:///c:/xampp/htdocs/dispensadora%20de%20GLP/laravel-app/resources/views/company/index.blade.php) y en el panel Master.
+- **Cero persistencia de claves privadas**: El archivo `.p12` y su contraseña se verifican localmente en memoria (`openssl_pkcs12_read`) y se transmiten vía `multipart/form-data` cifrado con KMS a la subcuenta de facturación.
+- Nunca se almacenan certificados ni claves privadas en disco ni en base de datos local de GLP Control.
+
+### 4. Contingencia Fiscal (Decreto 587-24 / Norma 01-2020)
+- **Falla de Conectividad**: Encolamiento automático con reintento seguro durante la ventana legal de 72 horas.
+- **Contingencia Serie B**: Soporte de emisión física extraordinaria (hasta 15 días) con registro posterior del motivo de auditoría y reemplazo de comprobante (`replaced_ncf`).
+- **Inmutabilidad Fiscal**: Guardia a nivel de modelo que impide eliminar o alterar documentos aceptados o en proceso ante la DGII.
+
+---
+
+## Esquema Comercial y Licenciamiento
+
+El sistema implementa una arquitectura comercial de **doble capa** que protege tanto al proveedor de la plataforma como a las estaciones clientes:
+
+1. **Cuota Fiscal Incluida (`max_fiscal_invoices`)**: Comprobantes e-CF incluidos en el plan mensual contratado en GLP Control (ej. 150 comprobantes).
+2. **Excedente Facturable (`extra_fiscal_invoice_price`)**: Emisiones por encima del límite incluido se acumulan a la tarifa pactada en DOP y se liquidan automáticamente en la orden de renovación (`CheckoutOrder`).
+3. **Tope Mayorista de Protección (`hard_max_fiscal_invoices`)**: Límite estricto (ej. 500 comprobantes) que bloquea nuevas emisiones al alcanzar el tope del plan mayorista subyacente, impidiendo sobrecostos imprevistos.
+
+---
+
+## Arquitectura y Seguridad
+
+### Diagrama de Flujo del Sistema
 
 ```mermaid
 flowchart TD
-  browser[Navegador]
-  routes[Rutas web CSRF y rate limits]
-  middleware[Middleware acceso licencia tenant MFA]
-  controllers[Controladores y validacion]
-  services[Servicios de negocio]
-  models[Modelos Eloquent]
-  mysql[(MySQL)]
-  privateStorage[storage/app/private]
+    subgraph Cliente["Navegador / POS PWA"]
+        UI[Vistas Blade / TailwindCSS 4]
+        SW[Service Worker Offline]
+    end
 
-  browser --> routes
-  routes --> middleware
-  middleware --> controllers
-  controllers --> services
-  services --> models
-  models --> mysql
-  services --> privateStorage
+    subgraph Seguridad["Capa de Seguridad"]
+        CSP[CSP con Nonce Dinámico]
+        MFA[MFA TOTP + Dispositivos de Confianza]
+        RateLimit[Rate Limiting Anti-Abuso]
+        TenantMW[EnsureTenantUser + Licensing]
+    end
+
+    subgraph Backend["Laravel 12 Application Core"]
+        Controllers[Controladores Web & API]
+        Services[Servicios de Negocio Transaccionales]
+        Queue[Colas Database con Backoff]
+        Audit[Auditoría con Cadena Hash Inmutable]
+    end
+
+    subgraph Datos["Persistencia y Cifrado"]
+        DB[(MariaDB 10.5+ / MySQL 8.0+)]
+        EncryptedFields[Campos Cifrados: API Keys, Passwords]
+        Storage[Storage Privado con Hashing SHA-256]
+    end
+
+    UI --> CSP
+    CSP --> MFA
+    MFA --> RateLimit
+    RateLimit --> TenantMW
+    TenantMW --> Controllers
+    Controllers --> Services
+    Services --> Queue
+    Services --> DB
+    Services --> EncryptedFields
+    Services --> Storage
+    Services --> Audit
 ```
 
-### Separación Master / tenant
-
-- Rutas `/master/*`: solo cuenta Master.
-- Rutas de empresa: exigen usuario activo, empresa activa, licencia vigente, asiento de licencia y permiso del rol.
-- Los datos se aíslan por `company_id` y `station_id`.
-
-### Directorios clave
-
-| Ruta | Responsabilidad |
-|---|---|
-| `app/Http/Controllers` | Entradas web, validación y autorización. |
-| `app/Http/Controllers/Master` | Administración global Master. |
-| `app/Http/Middleware` | Acceso, HTTPS, MFA, tenant, cabeceras. |
-| `app/Services` | Reglas de negocio transaccionales. |
-| `app/Services/Payments` | Checkout, pasarelas, activación e incidencias. |
-| `database/migrations` | Esquema versionado. |
-| `resources/views` | Pantallas Blade. |
-| `routes/web.php` | Rutas públicas, autenticadas, Master y tenant. |
-| `storage/app/private` | Logos, comprobantes y adjuntos privados. |
-| `tests/Feature` | Pruebas de flujos críticos. |
+### Medidas de Seguridad Implementadas
+- **Content Security Policy (CSP) Estricto**: Todas las directivas de script y estilo utilizan tokens criptográficos `nonce`, bloqueando ataques XSS e inyecciones en línea.
+- **Aislamiento Multi-Tenant**: Cada consulta está acotada por `company_id` y `station_id`. Las rutas `/master/*` exigen autenticación exclusiva Master con confirmación de contraseña para operaciones financieras.
+- **Autenticación en Dos Factores (MFA)**: Soporte TOTP (Google Authenticator) con opción de recordar dispositivo de confianza mediante huella digital del navegador.
+- **Auditoría Inmutable**: Registro de todas las operaciones sensibles (ventas, aperturas/cierres de caja, cambios de precio, anulaciones de secuencias y configuraciones fiscales) con firma hash y estado anterior/posterior.
 
 ---
 
-## Stack tecnológico
+## Requisitos del Sistema
 
-| Capa | Tecnología |
-|---|---|
-| Backend | PHP 8.2+, Laravel 12 |
-| Base de datos | MySQL |
-| Interfaz | Blade, Tailwind CSS 4 |
-| Activos | Vite 7 |
-| ORM | Eloquent |
-| Auth | Sesiones web de Laravel |
-| Sesiones / caché / cola | Driver `database` |
-| QR | `endroid/qr-code` |
-| Pruebas | PHPUnit 11 |
-| Entorno local comprobado | Windows, Apache, XAMPP |
+- **PHP**: Versión `>= 8.2` (con extensiones: `bcmath`, `ctype`, `curl`, `dom`, `fileinfo`, `json`, `mbstring`, `openssl`, `pdo_mysql`, `tokenizer`, `xml`).
+- **Base de Datos**: MariaDB `>= 10.5` o MySQL `>= 8.0` con cotejamiento `utf8mb4_unicode_ci`.
+- **Node.js**: `>= 18.x` y **NPM** `>= 9.x`.
+- **Composer**: `>= 2.2`.
+- **Servidor Web**: Apache (con `mod_rewrite` habilitado) o Nginx.
 
 ---
 
-## Seguridad
+## Instalación Local
 
-Implementado en el código:
-
-- Hash seguro de contraseñas y política fuerte (mínimo 10 caracteres, mayúsculas, minúsculas, números y símbolos).
-- Contraseñas temporales de un solo uso con `must_change_password`.
-- MFA (TOTP) con protección contra reutilización de códigos.
-- Invalidación de sesiones al cambiar contraseña, suspender acceso o desactivar roles.
-- CSRF, regeneración de sesión al login y sesiones cifradas.
-- Permisos por acción; ocultar el menú **no** sustituye la autorización de la ruta.
-- Separación multiempresa y por estación.
-- Confirmación de contraseña Master en operaciones financieras sensibles.
-- Rate limiting en login, checkout y verificaciones públicas.
-- Transacciones, bloqueos de fila e idempotencia en activaciones y movimientos.
-- Archivos privados con validación de tipo/tamaño y hashes SHA-256.
-- Cifrado de datos bancarios e identificación en configuración de pagos.
-- Cadena de integridad en auditoría.
-- Cabeceras de seguridad: CSP, `X-Frame-Options: DENY`, `nosniff`, referrer y permissions policy; HSTS en HTTPS de producción.
-- Páginas de error personalizadas (403, 404, 419, 429, 500, 503).
-
-En producción debe usarse HTTPS, `APP_ENV=production`, `APP_DEBUG=false`, cookies seguras, usuario MySQL con privilegios mínimos y rotación de secretos.
-
-Detalle completo: [DOCUMENTACION_SISTEMA.md](DOCUMENTACION_SISTEMA.md) (sección Seguridad) y [PLAN_SEGURIDAD_Y_DESPLIEGUE_HOSTINGER.md](PLAN_SEGURIDAD_Y_DESPLIEGUE_HOSTINGER.md).
-
----
-
-## Instalación local (XAMPP)
-
-### Requisitos
-
-- PHP 8.2+ (en XAMPP: `C:\xampp\php\php.exe`)
-- Composer 2
-- MySQL 8 compatible
-- Node.js y npm
-- Apache con `mod_rewrite`
-
-### Paso 1 — Obtener el código
+### 1. Clonar el Repositorio
 
 ```powershell
 git clone https://github.com/starlin056/glp-control.git
 cd glp-control
 ```
 
-Si ya trabaja en el árbol local:
-
-```powershell
-cd "C:\xampp\htdocs\dispensadora de GLP\laravel-app"
-```
-
-### Paso 2 — Dependencias PHP y frontend
+### 2. Instalar Dependencias de PHP y Frontend
 
 ```powershell
 composer install
-Copy-Item .env.example .env
-C:\xampp\php\php.exe artisan key:generate
 npm install
 ```
 
-### Paso 3 — Base de datos
+### 3. Configurar el Entorno
 
-1. Cree la base `glp_control` y un usuario MySQL de aplicación (no use `root` en producción).
-2. Configure en `.env` al menos:
+Copie la plantilla de variables de entorno:
+
+```powershell
+Copy-Item .env.example .env
+php artisan key:generate
+```
+
+Configure en el archivo `.env` los parámetros de su base de datos local:
 
 ```dotenv
 APP_NAME="GLP Control"
 APP_ENV=local
 APP_DEBUG=true
-APP_URL=http://localhost/dispensadora%20de%20GLP/laravel-app/public
+APP_URL=http://localhost/glp-control/public
 APP_TIMEZONE=America/Santo_Domingo
 
 DB_CONNECTION=mysql
-DB_HOST=localhost
+DB_HOST=127.0.0.1
 DB_PORT=3306
 DB_DATABASE=glp_control
-DB_USERNAME=glp_app
-DB_PASSWORD=secreto-local
+DB_USERNAME=root
+DB_PASSWORD=
 
-SESSION_DRIVER=database
-SESSION_ENCRYPT=true
-QUEUE_CONNECTION=database
-CACHE_STORE=database
+# Facturación Electrónica DGII (MSeller e-CF)
+ECF_PROVIDER=mseller
+MSELLER_ENABLED=true
+MSELLER_ENVIRONMENT=TesteCF
+MSELLER_BASE_URL=https://ecf.api.mseller.app
+MSELLER_TIMEOUT=15
+MSELLER_POS_SYNC_TIMEOUT=6
+MSELLER_VALIDATE_BEFORE_SEND=false
+
+# Consulta Oficial de RNC (MegaPlus DGII)
+RNC_LOOKUP_ENABLED=true
+RNC_LOOKUP_BASE_URL=https://rnc.megaplus.com.do/api/consulta
+RNC_LOOKUP_ENFORCE_VERIFICATION=true
 ```
 
-No publique credenciales reales en el repositorio ni en capturas.
-
-### Paso 4 — Migrar, enlazar storage y compilar
+### 4. Ejecutar Migraciones y Datos Semilla
 
 ```powershell
-C:\xampp\php\php.exe artisan migrate --force
-C:\xampp\php\php.exe artisan storage:link
+php artisan migrate --seed
+php artisan storage:link
 npm run build
 ```
 
-### Paso 5 — Primera cuenta Master
+### 5. Crear la Cuenta Master del Sistema
 
 ```powershell
-C:\xampp\php\php.exe artisan system:master:create master@su-dominio.com --name="Administrador Master"
+php artisan system:master:create admin@glpcontrol.com --name="Administrador Master"
 ```
 
-La contraseña temporal aparece **una sola vez**. Debe cambiarse en el primer acceso. No asigne empresa, estación ni licencia a la cuenta Master.
+El comando generará una contraseña temporal de un solo uso que deberá cambiarse obligatoriamente al iniciar sesión por primera vez.
 
-### Paso 6 — Abrir la aplicación
+### 6. Iniciar el Servidor de Desarrollo
+
+```powershell
+php artisan serve
+```
+
+Acceda a la aplicación en `http://localhost:8000`:
+- **Landing Pública / Planes**: `/`
+- **Acceso de Empresas / Estaciones**: `/login`
+- **Acceso de Administrador Master**: `/master/login`
+
+---
+
+## Despliegue en Producción (Hostinger / VPS)
+
+### Actualización Segura y Cero Destructiva de Base de Datos
+
+Para entornos de producción activos con ventas en curso, **no ejecute `migrate:fresh`**. Utilice el script SQL no destructivo e idempotente:
+
+📁 [`database/sql/produccion_mseller_ecf_upgrade_safe.sql`](database/sql/produccion_mseller_ecf_upgrade_safe.sql)
+
+Garantías del script:
+- ✅ **Cero sentencias destructivas**: No contiene `DROP`, `TRUNCATE` ni `DELETE`.
+- ✅ **Cero pérdida de datos**: Preserva el 100% de las ventas, facturas, clientes, turnos y arqueos existentes.
+- ✅ **100% Idempotente**: Puede ejecutarse repetidamente sin arrojar errores de columnas duplicadas.
+
+### Procesos de Fondo en Producción
+
+En el servidor de producción, mantenga activos los siguientes procesos persistentes:
+
+1. **Worker de Colas para Emisión e-CF**:
+   ```bash
+   php artisan queue:work --tries=3 --backoff=10,60,300 --timeout=90
+   ```
+
+2. **Programador de Tareas (Cron de Servidor)**:
+   Agregue la siguiente entrada al crontab del servidor (cada minuto):
+   ```bash
+   * * * * * cd /ruta-a-la-app && php artisan schedule:run >> /dev/null 2>&1
+   ```
+
+---
+
+## Pruebas Automatizadas
+
+El proyecto cuenta con una cobertura integral de pruebas automatizadas con PHPUnit:
+
+```powershell
+php artisan test
+```
+
+### Resumen de la Suite
+- **Total de Pruebas**: **180+ pruebas aprobadas** (más de **1,350 aserciones**) en entorno SQLite en memoria.
+- **Suites Destacadas**:
+  - `CompanyRncAndCertificateTest`: Validación de RNC oficial en DGII, bloqueo de razón social legal y carga cifrada de `.p12`.
+  - `MSellerIntegrationTest`: Los 10 tipos de e-CF, POS rápido (< 6s), webhooks HMAC-SHA256, anulación ANECF y contingencia.
+  - `FiscalInvoiceLimitationTest`: Cuotas incluidas, sobrecargos por excedente y tope duro de seguridad.
+  - `CommercialDocumentsTest`: Flujo cotización $\to$ factura $\to$ cuentas por cobrar $\to$ recibo.
+  - `SalesCashWorkflowTest`: Cierre ciego de turno, arqueo y conciliación fiscal.
+  - `AccessControlWorkflowTest`: Autenticación, MFA, roles RBAC y aislamiento tenant.
+
+---
+
+## Estructura del Proyecto
 
 ```text
-http://localhost/dispensadora%20de%20GLP/laravel-app/public/
+laravel-app/
+├── app/
+│   ├── Console/Commands/       # Comandos Artisan (Master, sincronización e-CF)
+│   ├── Http/
+│   │   ├── Controllers/        # Controladores POS, Caja, Ventas, Empresa
+│   │   │   ├── Master/         # Controladores del panel administrativo Master
+│   │   │   └── Webhooks/       # Controladores de webhooks MSeller y PayPal
+│   │   └── Middleware/         # Aislamiento tenant, MFA, CSP, cabeceras seguras
+│   ├── Jobs/                   # Trabajos en cola (envío y sincronización e-CF)
+│   ├── Models/                 # Modelos Eloquent con relaciones y casts seguros
+│   └── Services/               # Servicios de lógica de negocio transaccional
+│       ├── Ecf/                # Constructor de XML e-CF y validaciones DGII
+│       ├── MSellerEcfService.php # Cliente de comunicación con MSeller API
+│       ├── RncLookupService.php  # Consulta oficial de RNC en padrón DGII
+│       └── Payments/           # Pasarelas de pago y órdenes de renovación
+├── database/
+│   ├── migrations/             # Migraciones estructuradas del esquema
+│   ├── seeders/                # Datos semilla de módulos, roles y permisos
+│   └── sql/                    # Scripts SQL seguros para actualización en producción
+├── docs/                       # Documentación técnica y runbooks de arquitectura
+├── public/                     # Punto de entrada web, manifiesto PWA y assets
+├── resources/
+│   ├── css/                    # Estilos Tailwind CSS 4
+│   ├── js/                     # Lógica frontend, soporte PWA y validaciones
+│   └── views/                  # Vistas Blade organizadas por módulo
+└── tests/
+    ├── Feature/                # Pruebas de integración y flujos funcionales
+    └── Unit/                   # Pruebas unitarias de servicios
 ```
-
-- Landing: `/`
-- Login empresa: `/login`
-- Login Master: `/master/login`
-
-Guía ampliada: [INSTALACION_Y_OPERACION.md](INSTALACION_Y_OPERACION.md).
 
 ---
 
-## Verificación
+## Documentación Adicional
 
-```powershell
-C:\xampp\php\php.exe artisan test
-npm run build
-C:\xampp\php\php.exe artisan migrate:status
-C:\xampp\php\php.exe artisan schedule:list
-```
-
-Estado de referencia documentado: **32 pruebas aprobadas** y **224 aserciones** (validación local).
-
-Comandos de negocio programados (cada hora, con `withoutOverlapping`):
-
-| Comando | Función |
-|---|---|
-| `maintenance:reminders` | Recordatorios de mantenimiento |
-| `inventory:alerts` | Alertas de inventario bajo/crítico |
-| `payments:expire-orders` | Vencimiento de órdenes impagas |
-
-En desarrollo puede usar `php artisan schedule:work`. Con cola `database`, mantenga `php artisan queue:work`.
+- [DOCUMENTACION_SISTEMA.md](DOCUMENTACION_SISTEMA.md) — Manual técnico integral de arquitectura y seguridad.
+- [MANUAL_USUARIO.md](MANUAL_USUARIO.md) — Guía de operación para cajeros, administradores y cuenta Master.
+- [docs/entitlements-y-documentos-comerciales.md](docs/entitlements-y-documentos-comerciales.md) — Especificación de cotizaciones y cuentas por cobrar.
+- [docs/runbook-migracion-entitlements.md](docs/runbook-migracion-entitlements.md) — Runbook de migración de entitlements.
 
 ---
 
-## Continuar el desarrollo
+## Licencia
 
-### Flujo diario recomendado
-
-1. Crear rama o trabajar sobre `master` según su flujo de equipo.
-2. Levantar assets en caliente mientras edita vistas/CSS/JS:
-
-```powershell
-npm run dev
-```
-
-3. Aplicar migraciones nuevas:
-
-```powershell
-C:\xampp\php\php.exe artisan migrate
-```
-
-4. Escribir o actualizar pruebas en `tests/Feature` para el flujo tocado.
-5. Validar antes de integrar:
-
-```powershell
-C:\xampp\php\php.exe artisan test
-npm run build
-```
-
-6. Limpiar cachés si cambió configuración:
-
-```powershell
-C:\xampp\php\php.exe artisan optimize:clear
-```
-
-### Dónde implementar cambios
-
-| Necesidad | Dónde empezar |
-|---|---|
-| Nueva pantalla o ajuste UI | `resources/views`, `resources/css`, `resources/js` |
-| Nueva ruta / permiso | `routes/web.php`, seeders de permisos, middleware |
-| Regla de negocio | `app/Services` (preferir servicios sobre lógica en controladores) |
-| Nuevo módulo Master | `app/Http/Controllers/Master` + vistas `resources/views/master` |
-| Pagos / checkout | `app/Services/Payments` |
-| Esquema de datos | `database/migrations` |
-| Prueba de regresión | `tests/Feature` |
-
-### Convenciones
-
-- Mantener transacciones e idempotencia en operaciones financieras e inventario.
-- No guardar secretos en el código; use `.env` y los ejemplos `.env.example` / `.env.hostinger.example`.
-- No ejecutar `migrate:fresh` sobre datos reales.
-- Tras desplegar código con colas: `php artisan queue:restart`.
-- Documentar cambios operativos en los `.md` correspondientes cuando afecten instalación, seguridad o pagos.
-
-### Empaquetado de release (Hostinger)
-
-Existe el script [`scripts/build-hostinger-release.ps1`](scripts/build-hostinger-release.ps1) para generar el ZIP de liberación fuera del árbol de la app. Detalle en [DESPLIEGUE_HOSTINGER.md](DESPLIEGUE_HOSTINGER.md).
-
----
-
-## Producción y Hostinger
-
-Checklist mínimo:
-
-1. `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL` con HTTPS.
-2. Correo SMTP/transaccional real (`MAIL_MAILER=log` no entrega).
-3. Scheduler cada minuto y worker de cola si aplica.
-4. Solo `public/` (o `public_html/`) expuesto; el resto de la app fuera del document root.
-5. Respaldos de MySQL y de `storage/app/private`.
-6. Validar con `php artisan mail:diagnose correo@destino.com --send` y `php artisan security:preflight` cuando corresponda.
-
-Documentos:
-
-- [DESPLIEGUE_HOSTINGER.md](DESPLIEGUE_HOSTINGER.md)
-- [PLAN_SEGURIDAD_Y_DESPLIEGUE_HOSTINGER.md](PLAN_SEGURIDAD_Y_DESPLIEGUE_HOSTINGER.md)
-- [PAGOS_PRODUCCION.md](PAGOS_PRODUCCION.md)
-
----
-
-## Documentación
-
-| Documento | Contenido |
-|---|---|
-| [DOCUMENTACION_SISTEMA.md](DOCUMENTACION_SISTEMA.md) | Arquitectura, módulos, seguridad, datos, roles, licencias y pagos. |
-| [MANUAL_USUARIO.md](MANUAL_USUARIO.md) | Uso paso a paso para Master, administradores, cajeros y demás roles. |
-| [INSTALACION_Y_OPERACION.md](INSTALACION_Y_OPERACION.md) | Instalación, scheduler, colas, correo, respaldos y operación. |
-| [PAGOS_PRODUCCION.md](PAGOS_PRODUCCION.md) | Transferencias, correo y preparación segura de CardNET. |
-| [DESPLIEGUE_HOSTINGER.md](DESPLIEGUE_HOSTINGER.md) | Empaque y despliegue en Hostinger. |
-| [PLAN_SEGURIDAD_Y_DESPLIEGUE_HOSTINGER.md](PLAN_SEGURIDAD_Y_DESPLIEGUE_HOSTINGER.md) | Plan de seguridad y despliegue. |
-| [output/pdf/MANUAL_USUARIO_GLP_CONTROL_PREMIUM.pdf](output/pdf/MANUAL_USUARIO_GLP_CONTROL_PREMIUM.pdf) | Manual de usuario en PDF. |
-| [.env.example](.env.example) | Catálogo de variables sin secretos. |
-
----
-
-## Advertencias
-
-- Nunca publique `.env`, contraseñas temporales, dumps con datos reales ni `vendor`/`node_modules` como fuente de verdad.
-- No use `migrate:fresh` ni importe SQL con `DROP TABLE` sobre una base productiva con datos.
-- Configure un proveedor de correo real antes de operar recuperación de contraseña o notificaciones.
-- CardNET no debe habilitarse hasta completar afiliación, integración certificada y pruebas.
-- Valide la configuración fiscal dominicana con el responsable contable y la normativa vigente.
-- Mantenga respaldos cifrados de MySQL y de archivos privados.
+Este software es propiedad de **GLP Control**. Todos los derechos reservados. Su distribución, copia o uso no autorizado está estrictamente prohibido bajo los términos de la licencia comercial del producto.

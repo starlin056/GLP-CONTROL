@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@import './landing.css';
 
 @layer components {
     .nav-link { @apply flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-slate-400 transition hover:bg-white/10 hover:text-white; }
@@ -22,27 +23,56 @@
     form input[type='file'] { @apply cursor-pointer bg-slate-50 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-blue-50 file:px-3 file:py-2 file:font-semibold file:text-blue-700; }
 }
 
-/* Escritorio: el sidebar y el contenido tienen desplazamientos independientes. */
+/* Escritorio: el sidebar y el contenido tienen desplazamientos independientes tanto en el app general como en el panel Master. */
 @media (min-width: 1280px) {
-    html:has(body.app-layout), body.app-layout { height: 100%; overflow: hidden; }
-    body.app-layout > .min-h-screen.xl\:flex { height: 100vh; min-height: 0; overflow: hidden; }
-    body.app-layout > .min-h-screen.xl\:flex > aside { height: 100vh; min-height: 0; position: sticky; top: 0; }
-    body.app-layout > .min-h-screen.xl\:flex > div.min-w-0 { height: 100vh; min-height: 0; overflow-y: auto; overflow-x: hidden; scroll-behavior: smooth; }
-    body.app-layout > .min-h-screen.xl\:flex > div.min-w-0::-webkit-scrollbar { width: 9px; }
-    body.app-layout > .min-h-screen.xl\:flex > div.min-w-0::-webkit-scrollbar-track { background: #f8fafc; }
-    body.app-layout > .min-h-screen.xl\:flex > div.min-w-0::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; border: 2px solid #f8fafc; }
+    html:has(body.app-layout), body.app-layout {
+        height: 100%;
+        overflow: hidden;
+    }
+    body.app-layout > .min-h-screen {
+        height: 100vh;
+        min-height: 0;
+        overflow: hidden;
+    }
+    body.app-layout > .min-h-screen > aside {
+        height: 100vh;
+        min-height: 0;
+        position: sticky;
+        top: 0;
+        overflow-y: auto;
+    }
+    body.app-layout > .min-h-screen > div.min-w-0 {
+        height: 100vh;
+        min-height: 0;
+        overflow-y: auto;
+        overflow-x: hidden;
+        scroll-behavior: smooth;
+    }
+    body.app-layout > .min-h-screen > div.min-w-0::-webkit-scrollbar {
+        width: 9px;
+    }
+    body.app-layout > .min-h-screen > div.min-w-0::-webkit-scrollbar-track {
+        background: #f8fafc;
+    }
+    body.app-layout > .min-h-screen > div.min-w-0::-webkit-scrollbar-thumb {
+        background: #cbd5e1;
+        border-radius: 999px;
+        border: 2px solid #f8fafc;
+    }
 }
 
 @media print {
     html:has(body.app-layout), body.app-layout,
-    body.app-layout > .min-h-screen.xl\:flex,
-    body.app-layout > .min-h-screen.xl\:flex > div.min-w-0 {
+    body.app-layout > .min-h-screen,
+    body.app-layout > .min-h-screen > div.min-w-0 {
         height: auto !important;
         min-height: 0 !important;
         overflow: visible !important;
     }
 
-    body.app-layout > .min-h-screen.xl\:flex { display: block !important; }
+    body.app-layout > .min-h-screen {
+        display: block !important;
+    }
 }
 
 #sidebar.is-dragging { transition: none; }
@@ -51,6 +81,18 @@ body.sidebar-drawer-open { overflow: hidden; }
 
 @media (prefers-reduced-motion: reduce) {
     #sidebar, #sidebar-overlay { transition-duration: .01ms !important; }
+    .landing-reveal { animation: none !important; transition: none !important; }
+}
+
+.landing-reveal {
+    animation: landing-reveal .7s ease both;
+}
+.landing-reveal-delay {
+    animation-delay: .12s;
+}
+@keyframes landing-reveal {
+    from { opacity: 0; transform: translateY(.75rem); }
+    to { opacity: 1; transform: translateY(0); }
 }
 
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
@@ -61,12 +103,51 @@ body.sidebar-drawer-open { overflow: hidden; }
 /* Ajustes de operación en teléfonos: lectura cómoda, desplazamiento horizontal
    controlado para tablas y objetivos táctiles accesibles. */
 @media (max-width: 639px) {
-    body.app-layout main { padding: .75rem !important; }
-    body.app-layout main h1 { font-size: 1.65rem; line-height: 1.15; }
-    body.app-layout main h2 { line-height: 1.2; }
-    body.app-layout button, body.app-layout a:not(.nav-link) { min-height: 44px; }
-    body.app-layout .overflow-x-auto { max-width: 100%; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
-    body.app-layout input, body.app-layout select, body.app-layout textarea { font-size: 16px; }
+    :is(body.app-layout, body.master-layout) main { padding: .75rem !important; }
+    :is(body.app-layout, body.master-layout) main h1 { font-size: 1.65rem; line-height: 1.15; }
+    :is(body.app-layout, body.master-layout) main h2 { line-height: 1.2; }
+    :is(body.app-layout, body.master-layout) header button,
+    :is(body.app-layout, body.master-layout) header a.rounded-xl,
+    :is(body.app-layout, body.master-layout) form button[type='submit'],
+    :is(body.app-layout, body.master-layout) .btn-touch-target { min-height: 44px; min-width: 44px; }
+    :is(body.app-layout, body.master-layout) .overflow-x-auto { max-width: 100%; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+    :is(body.app-layout, body.master-layout) .overflow-x-auto:has(table[data-responsive-table]) { overflow-x: visible; }
+    :is(body.app-layout, body.master-layout) input, :is(body.app-layout, body.master-layout) select, :is(body.app-layout, body.master-layout) textarea { font-size: 16px; }
+
+    table[data-responsive-table] { border-collapse: separate; border-spacing: 0; }
+    table[data-responsive-table] thead { display: none; }
+    table[data-responsive-table] tbody tr {
+        display: block;
+        margin-bottom: .75rem;
+        border: 1px solid #e2e8f0;
+        border-radius: 1rem;
+        background: #ffffff;
+        box-shadow: 0 1px 2px rgb(15 23 42 / .04);
+        overflow: hidden;
+    }
+    table[data-responsive-table] tbody td {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: .75rem;
+        padding: .65rem 1rem;
+        border-bottom: 1px solid #f1f5f9;
+        text-align: right;
+    }
+    table[data-responsive-table] tbody td:last-child { border-bottom: none; }
+    table[data-responsive-table] tbody td::before {
+        content: attr(data-label);
+        flex: 1 1 40%;
+        font-size: .65rem;
+        font-weight: 800;
+        letter-spacing: .04em;
+        text-transform: uppercase;
+        color: #64748b;
+        text-align: left;
+        padding-top: .15rem;
+    }
+    table[data-responsive-table] tbody td[data-label='']::before,
+    table[data-responsive-table] tbody td:not([data-label])::before { display: none; }
 }
 
 @theme {

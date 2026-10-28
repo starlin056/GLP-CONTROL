@@ -11,7 +11,21 @@ return [
         'account_type' => env('BANK_TRANSFER_ACCOUNT_TYPE'),
         'account_number' => env('BANK_TRANSFER_ACCOUNT_NUMBER'),
         'identity' => env('BANK_TRANSFER_IDENTITY'),
+        'phone' => env('BANK_TRANSFER_PHONE'),
+        'email' => env('BANK_TRANSFER_EMAIL'),
         'instructions' => env('BANK_TRANSFER_INSTRUCTIONS'),
+    ],
+
+    'paypal' => [
+        'enabled' => env('PAYPAL_ENABLED', false),
+        'mode' => env('PAYPAL_MODE', 'sandbox'),
+        'client_id' => env('PAYPAL_CLIENT_ID'),
+        'client_secret' => env('PAYPAL_CLIENT_SECRET'),
+        'webhook_id' => env('PAYPAL_WEBHOOK_ID'),
+        'api_base' => env('PAYPAL_MODE', 'sandbox') === 'live'
+            ? 'https://api-m.paypal.com'
+            : 'https://api-m.sandbox.paypal.com',
+        'timeout' => (int) env('PAYPAL_TIMEOUT', 20),
     ],
 
     'cardnet' => [
@@ -27,6 +41,12 @@ return [
     ],
 
     'mail' => [
-        'enabled' => env('PAYMENT_MAIL_ENABLED', false),
+        'enabled' => env('PAYMENT_MAIL_ENABLED', true),
+    ],
+
+    'admin_notification' => [
+        'enabled' => env('LICENSE_NOTIFICATION_ADMIN_ENABLED', true),
+        'email' => env('LICENSE_NOTIFICATION_ADMIN_EMAIL'),
+        'name' => env('LICENSE_NOTIFICATION_ADMIN_NAME', 'Administración'),
     ],
 ];

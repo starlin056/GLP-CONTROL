@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\CashMovement;
 use App\Models\CashShift;
 use App\Models\EcfDocument;
+use App\Models\FiscalAuthorization;
 use App\Models\Dispenser;
 use App\Models\InventoryMovement;
 use App\Models\Sale;
@@ -25,6 +26,13 @@ class SalesService
     public function create(User $user, array $data): Sale
     {
         return DB::transaction(function () use ($user, $data) {
+            if (! empty($data['idempotency_key'])) {
+                $existing = Sale::query()->where('idempotency_key', $data['idempotency_key'])->lockForUpdate()->first();
+                if ($existing) {
+                    return $existing->fresh(['invoice', 'dispenser', 'operator', 'cashier', 'shift']);
+                }
+            }
+
             $shift = CashShift::whereKey($data['cash_shift_id'])->where('station_id', $user->station_id)->lockForUpdate()->firstOrFail();
             if ($shift->status !== 'open') {
                 throw ValidationException::withMessages(['cash_shift_id' => 'Debe existir un turno abierto para registrar la venta.']);
@@ -71,6 +79,9 @@ class SalesService
             }
 
             $paymentMethod = $data['payment_method'];
+            if ($paymentMethod === 'credit' && empty($data['customer_id'])) {
+                throw ValidationException::withMessages(['customer_id' => 'Una venta a crédito requiere un cliente de la empresa.']);
+            }
             $received = $paymentMethod === 'cash' ? round((float) ($data['amount_received'] ?? 0), 2) : $total;
             if ($paymentMethod === 'cash' && $received < $total) {
                 throw ValidationException::withMessages(['amount_received' => 'El efectivo recibido no cubre el total de la venta.']);
@@ -88,7 +99,9 @@ class SalesService
                 'dispenser_id' => $dispenser->id,
                 'operator_id' => $operator->id,
                 'cashier_id' => $user->id,
+                'customer_id' => $data['customer_id'] ?? null,
                 'sale_number' => 'TEMP-'.bin2hex(random_bytes(12)),
+                'idempotency_key' => $data['idempotency_key'] ?? null,
                 'gallons' => $gallons,
                 'unit_price' => $price,
                 'subtotal' => $subtotal,
@@ -112,6 +125,18 @@ class SalesService
                 'sold_at' => now(),
             ]);
             $sale->update(['sale_number' => 'V-'.now()->format('Ymd').'-'.str_pad((string) $sale->id, 6, '0', STR_PAD_LEFT)]);
+            \App\Models\SaleItem::create([
+                'sale_id' => $sale->id,
+                'item_type' => 'fuel',
+                'description' => 'GLP',
+                'quantity' => $gallons,
+                'unit' => 'gal',
+                'unit_price' => $price,
+                'discount_amount' => 0,
+                'tax_rate' => $taxRate,
+                'tax_amount' => $tax,
+                'line_total' => $total,
+            ]);
 
             $invoice = $this->invoiceService->issue($user, [
                 'document_type' => $data['document_type'],
@@ -127,19 +152,37 @@ class SalesService
                 'tax' => $tax,
                 'total' => $total,
                 'currency' => 'DOP',
+                'customer_id' => $data['customer_id'] ?? null,
+                'payment_condition' => $paymentMethod === 'credit' ? 'credit' : 'cash',
+                'additional_ecf_data' => array_filter(array_merge(
+                    is_array($data['additional_ecf_data'] ?? null) ? $data['additional_ecf_data'] : [],
+                    ! empty($data['foreign_tax_id']) ? ['foreign_id' => $data['foreign_tax_id']] : []
+                )) ?: null,
+                'items' => [[
+                    'description' => 'GLP',
+                    'quantity' => $gallons,
+                    'unit_code' => '43',
+                    'good_or_service' => 1,
+                    'unit_price' => $price,
+                    'tax_rate' => $taxRate,
+                    'line_total' => $total,
+                ]],
             ]);
             $sale->update(['invoice_id' => $invoice->id]);
+            if ($paymentMethod === 'credit') {
+                $customer = \App\Models\Customer::query()
+                    ->whereKey($data['customer_id'])
+                    ->where('company_id', $user->company_id)
+                    ->first();
+                if (! $customer) {
+                    throw ValidationException::withMessages(['customer_id' => 'El cliente a crédito no pertenece a la empresa.']);
+                }
+                $days = (int) ($data['credit_days'] ?? $customer->creditTerms?->credit_days ?? 0);
+                app(ReceivableService::class)->openForInvoice($invoice->fresh(), $customer, $days);
+            }
 
-            if (config('services.mseller.enabled') && in_array($invoice->document_type, ['E31', 'E32', 'E45'], true)) {
-                $ecfDocument = EcfDocument::create([
-                    'invoice_id' => $invoice->id,
-                    'sale_id' => $sale->id,
-                    'environment' => config('services.mseller.environment', 'TesteCF'),
-                    'document_type' => $invoice->document_type,
-                    'encf' => $invoice->ncf,
-                    'status' => 'pending',
-                ]);
-                SendEcfDocument::dispatch($ecfDocument->id)->afterCommit();
+            if ($invoice->isElectronic()) {
+                $this->invoiceService->registerAndDispatchEcf($invoice, $sale->id, $shift->id, $user->id, true);
             }
 
             InventoryMovement::create([
@@ -154,20 +197,22 @@ class SalesService
                 'idempotency_key' => 'sale:'.$sale->id,
                 'observation' => 'Salida por venta '.$sale->sale_number.' en '.$dispenser->code,
             ]);
-            CashMovement::create([
-                'station_id' => $station->id,
-                'cash_shift_id' => $shift->id,
-                'user_id' => $user->id,
-                'type' => 'sale',
-                'direction' => 'in',
-                'payment_method' => $paymentMethod,
-                'payment_reference' => $sale->payment_reference,
-                'amount' => $total,
-                'reference_type' => Sale::class,
-                'reference_id' => $sale->id,
-                'idempotency_key' => 'sale:'.$sale->id,
-                'description' => 'Cobro de venta '.$sale->sale_number,
-            ]);
+            if ($paymentMethod !== 'credit') {
+                CashMovement::create([
+                    'station_id' => $station->id,
+                    'cash_shift_id' => $shift->id,
+                    'user_id' => $user->id,
+                    'type' => 'sale',
+                    'direction' => 'in',
+                    'payment_method' => $paymentMethod,
+                    'payment_reference' => $sale->payment_reference,
+                    'amount' => $total,
+                    'reference_type' => Sale::class,
+                    'reference_id' => $sale->id,
+                    'idempotency_key' => 'sale:'.$sale->id,
+                    'description' => 'Cobro de venta '.$sale->sale_number,
+                ]);
+            }
 
             return $sale->fresh(['invoice', 'dispenser', 'operator', 'cashier', 'shift']);
         });
@@ -195,6 +240,25 @@ class SalesService
             if ($sale->invoice) {
                 $sale->invoice->update(['status' => 'voided', 'voided_at' => now(), 'void_reason' => $reason]);
                 $sale->invoice->update(['verification_signature' => $this->invoiceService->signatureFor($sale->invoice->fresh())]);
+
+                $origInvoice = $sale->invoice;
+                if ($origInvoice->isElectronic() && $origInvoice->document_type !== 'E34') {
+                    $hasE34Auth = FiscalAuthorization::where('company_id', $origInvoice->company_id)
+                        ->where('document_type', 'E34')
+                        ->where('active', true)
+                        ->whereRaw('used_count < (authorized_to - authorized_from + 1)')
+                        ->exists();
+
+                    $origEcf = $origInvoice->ecfDocument;
+                    $origEcfAccepted = $origEcf && in_array($origEcf->status, ['accepted', 'accepted_conditional', 'received'], true);
+
+                    if ($hasE34Auth && $origEcfAccepted) {
+                        $creditNote = $this->invoiceService->createCreditNote($origInvoice, $user, $reason);
+                        if ($creditNote) {
+                            $this->invoiceService->registerAndDispatchEcf($creditNote, $sale->id, $sale->cash_shift_id, $user->id, true);
+                        }
+                    }
+                }
             }
             InventoryMovement::create([
                 'station_id' => $sale->station_id,

@@ -24,6 +24,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->command('maintenance:reminders')->hourly()->withoutOverlapping();
         $schedule->command('inventory:alerts')->hourly()->withoutOverlapping();
         $schedule->command('payments:expire-orders')->hourly()->withoutOverlapping();
+        $schedule->command('ecf:sync-pending')->everyTenMinutes()->withoutOverlapping();
     })
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->trustHosts(at: function (): array {
@@ -49,6 +50,10 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->append(EnforceHttps::class);
         $middleware->append(SecurityHeaders::class);
         $middleware->append(SecurityEventLogger::class);
+        $middleware->validateCsrfTokens(except: [
+            'webhooks/paypal',
+            'webhooks/mseller/ecf',
+        ]);
         $middleware->alias([
             'access.active' => EnsureActiveAccess::class,
             'master' => EnsureMaster::class,

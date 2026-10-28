@@ -7,6 +7,7 @@ use App\Services\AuditService;
 use App\Services\LicenseService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\URL;
 
 class LoginController extends Controller
 {
@@ -52,8 +53,39 @@ class LoginController extends Controller
         }
 
         if (! $licenses->userHasAccess($request->user())) {
+            $user = $request->user();
             $audit->record($request, 'login_access_inactive', 'auth');
+
+            $isLicenseExpired = false;
+            $licenseNotice = null;
+            if ($user && $user->active && $user->company?->active) {
+                $health = $licenses->getCompanyLicenseHealth($user->company);
+                if ($health['is_expired']) {
+                    $isLicenseExpired = true;
+                    $renewalUrl = URL::temporarySignedRoute(
+                        'license.renew.expired',
+                        now()->addHours(6),
+                        ['company' => $user->company_id, 'user' => $user->id]
+                    );
+                    $licenseNotice = [
+                        'company_id' => $user->company_id,
+                        'user_id' => $user->id,
+                        'company_name' => $user->company->legal_name ?? $user->company->trade_name ?? 'Empresa',
+                        'plan_name' => $health['plan_name'],
+                        'ends_at' => $health['ends_at_formatted'],
+                        'renewal_url' => $renewalUrl,
+                        'message' => 'La cuenta está inactiva por licencia vencida. Para reactivar el servicio y continuar operando, por favor renueve su suscripción.',
+                    ];
+                }
+            }
+
             $this->terminateSession($request);
+
+            if ($isLicenseExpired) {
+                return back()->withInput(['email' => $data['email']])
+                    ->with('license_expired_notice', $licenseNotice)
+                    ->withErrors(['email' => 'La cuenta está inactiva por licencia.']);
+            }
 
             return back()->withErrors([
                 'email' => 'La cuenta, empresa o licencia no está activa. Contacte al administrador.',
@@ -72,6 +104,7 @@ class LoginController extends Controller
 
         $request->user()->update(['last_login_at' => now()]);
         $audit->record($request, 'login', 'auth');
+        $request->session()->put('announce_system_updates', true);
 
         if ($request->user()->must_change_password) {
             return redirect()->route('password.force.edit');

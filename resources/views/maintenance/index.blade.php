@@ -89,7 +89,7 @@
             <div class="px-6 py-16 text-center"><div class="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-blue-50 text-2xl text-blue-600">⚙</div><h3 class="mt-4 font-bold text-slate-900">No hay mantenimientos para mostrar</h3><p class="mt-1 text-sm text-slate-500">Agrega la primera tarea o cambia los filtros.</p></div>
         @else
             <div class="overflow-x-auto">
-                <table class="min-w-full text-left text-sm">
+                <table class="min-w-full text-left text-sm" data-responsive-table>
                     <thead class="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th class="px-5 py-3">Mantenimiento</th><th class="px-5 py-3">Activo</th><th class="px-5 py-3">Fecha límite</th><th class="px-5 py-3">Responsable</th><th class="px-5 py-3">Estado</th><th class="px-5 py-3 text-right">Acciones</th></tr></thead>
                     <tbody class="divide-y divide-slate-100">
                         @foreach($tasks as $task)

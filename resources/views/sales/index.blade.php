@@ -2,10 +2,60 @@
 @section('title', 'Punto de venta · GLP Control')
 @section('heading', 'Punto de venta')
 @section('content')
-<div class="mb-7 flex flex-col justify-between gap-4 lg:flex-row lg:items-end"><div><p class="text-xs font-bold uppercase tracking-widest text-blue-600">Facturación de GLP</p><h1 class="mt-1 text-3xl font-black">Punto de venta</h1><p class="mt-2 text-sm text-slate-500">Factura por monto o galones y registra automáticamente inventario, cobro y comprobante.</p></div><a href="{{ route('cash.index') }}" class="rounded-xl bg-slate-900 px-4 py-3 text-sm font-bold text-white">Administrar turno y caja →</a></div>
+<div class="mb-7 flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
+    <div>
+        <div class="flex items-center gap-3">
+            <p class="text-xs font-bold uppercase tracking-widest text-blue-600">Facturación de GLP</p>
+            @if(isset($fiscalUsage) && $fiscalUsage['included'] > 0)
+                <span class="inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-xs font-bold {{ $fiscalUsage['is_limit_reached'] ? ($fiscalUsage['allow_overage'] ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-800') : 'bg-blue-100 text-blue-800' }}">
+                    <span class="h-1.5 w-1.5 rounded-full {{ $fiscalUsage['is_limit_reached'] ? ($fiscalUsage['allow_overage'] ? 'bg-amber-500' : 'bg-red-500') : 'bg-blue-500' }}"></span>
+                    Comprobantes: {{ $fiscalUsage['used'] }} / {{ $fiscalUsage['included'] }}
+                    @if($fiscalUsage['extra'] > 0) (+{{ $fiscalUsage['extra'] }} extras) @endif
+                </span>
+            @endif
+        </div>
+        <h1 class="mt-1 text-3xl font-black">Punto de venta</h1>
+        <p class="mt-2 text-sm text-slate-500">Factura por monto o galones y registra automáticamente inventario, cobro y comprobante.</p>
+    </div>
+    <a href="{{ route('cash.index') }}" class="rounded-xl bg-slate-900 px-4 py-3 text-sm font-bold text-white">Administrar turno y caja →</a>
+</div>
 
 @if(session('status'))<div class="mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">{{ session('status') }}</div>@endif
 @if($errors->any())<div class="mb-6 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"><p class="font-bold">No se registró la venta:</p><ul class="mt-2 list-disc pl-5">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
+
+@if(isset($fiscalUsage) && ($fiscalUsage['is_hard_limit_reached'] ?? false))
+    <div class="mb-6 flex flex-col justify-between gap-4 rounded-2xl border border-red-300 bg-red-50 p-5 text-red-900 sm:flex-row sm:items-center">
+        <div>
+            <p class="font-black text-red-950">Tope máximo mensual de comprobantes alcanzado</p>
+            <p class="mt-1 text-sm text-red-800">{{ $fiscalUsage['warning_message'] ?: 'Su empresa alcanzó el tope máximo mensual asignado a su licencia. Contacte soporte o amplíe su plan para continuar facturando.' }}</p>
+        </div>
+        <a href="{{ route('license.pay') }}" class="shrink-0 rounded-xl bg-red-700 px-4 py-2.5 text-sm font-bold text-white">Ampliar plan</a>
+    </div>
+@elseif(isset($fiscalUsage) && $fiscalUsage['included'] > 0 && $fiscalUsage['is_limit_reached'])
+    @if(!$fiscalUsage['allow_overage'])
+        <div class="mb-6 flex flex-col justify-between gap-4 rounded-2xl border border-red-300 bg-red-50 p-5 text-red-900 sm:flex-row sm:items-center">
+            <div>
+                <p class="font-black text-red-950">Límite de facturación fiscal alcanzado</p>
+                <p class="mt-1 text-sm text-red-800">Su empresa ha alcanzado el límite de {{ $fiscalUsage['included'] }} facturas con comprobante fiscal asignadas a su plan. No se pueden emitir más comprobantes fiscales en este ciclo.</p>
+            </div>
+            <a href="{{ route('license.pay') }}" class="shrink-0 rounded-xl bg-red-700 px-4 py-2.5 text-sm font-bold text-white">Renovar / Ampliar plan</a>
+        </div>
+    @else
+        <div class="mb-6 flex flex-col justify-between gap-4 rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-900 sm:flex-row sm:items-center">
+            <div>
+                <p class="font-black text-amber-950">Emisión fiscal con cargo excedente</p>
+                <p class="mt-1 text-sm text-amber-800">Ha completado el cupo de {{ $fiscalUsage['included'] }} comprobantes incluidos. Cada comprobante adicional tiene un costo de RD$ {{ number_format($fiscalUsage['extra_price'], 2) }} que se incluirá en el total a pagar de la renovación.</p>
+            </div>
+            <span class="shrink-0 rounded-xl bg-amber-200 px-3.5 py-2 text-xs font-black text-amber-900">
+                +{{ $fiscalUsage['extra'] }} extras · RD$ {{ number_format($fiscalUsage['extra_amount'], 2) }}
+            </span>
+        </div>
+    @endif
+@elseif(isset($fiscalUsage) && !empty($fiscalUsage['warning_message']))
+    <div class="mb-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm font-semibold text-amber-900">
+        {{ $fiscalUsage['warning_message'] }}
+    </div>
+@endif
 
 @if($inventoryGallons <= (float)$tank->minimum_reserve_gallons)
 <div class="mb-6 flex flex-col justify-between gap-4 rounded-2xl border border-red-300 bg-red-50 p-5 text-red-900 sm:flex-row sm:items-center"><div><p class="font-black">Alerta de compra: reserva mínima alcanzada</p><p class="mt-1 text-sm">El inventario no debe bajar de {{ number_format((float)$tank->minimum_reserve_gallons,4) }} galones. El punto de venta permanecerá limitado hasta recibir una compra.</p></div><a href="{{ route('inventory.index') }}" class="shrink-0 rounded-xl bg-red-700 px-4 py-2.5 text-sm font-bold text-white">Configurar reserva</a></div>
@@ -27,10 +77,12 @@
 @else
 <section class="mb-7 overflow-hidden rounded-3xl border border-blue-200 bg-gradient-to-br from-white via-blue-50 to-slate-100 shadow-sm">
     <div class="border-b border-blue-100 bg-white/80 px-6 py-5"><h2 class="text-xl font-black">Registrar nueva venta</h2><p class="mt-1 text-sm text-slate-500">El sistema usará el precio vigente, emitirá el NCF y descontará los galones en una sola operación.</p></div>
-    @php($documentLabels = ['E31' => 'Crédito fiscal', 'E32' => 'Consumo', 'E33' => 'Nota de débito', 'E34' => 'Nota de crédito', 'B15' => 'Gubernamental', 'E45' => 'Gubernamental electrónico'])
+    @php($documentLabels = ['E31' => 'Crédito fiscal', 'E32' => 'Consumo', 'E33' => 'Nota de débito', 'E34' => 'Nota de crédito', 'E44' => 'Regímenes especiales', 'E45' => 'Gubernamental electrónico', 'E46' => 'Exportaciones', 'B01' => 'Crédito fiscal (Contingencia)', 'B02' => 'Consumo (Contingencia)', 'B14' => 'Regímenes especiales (Contingencia)', 'B15' => 'Gubernamental'])
     <form id="sale-form" method="post" action="{{ route('sales.store') }}" class="grid gap-6 p-6 xl:grid-cols-[1.2fr_.8fr]">@csrf
         <input type="hidden" name="cash_shift_id" value="{{ $activeShift->id }}"><input id="sale-price" type="hidden" value="{{ $station->sale_price_per_gallon }}">
         <div class="grid gap-5 sm:grid-cols-2">
+            @php($quoteStatuses = ['draft' => 'Borrador', 'issued' => 'Emitida', 'sent' => 'Enviada', 'approved' => 'Aprobada'])
+            <label class="sm:col-span-2">Cotización<select id="sale-quote" name="quote_id"><option value="">Venta directa, sin cotización</option>@forelse($approvedQuotes as $quote)@php($fuelLine = $quote->items->first())<option value="{{ $quote->id }}" data-gallons="{{ $fuelLine->quantity }}" data-customer="{{ $quote->customer->legal_name ?? '' }}" data-tax="{{ $quote->customer->tax_id ?? '' }}" data-profile="{{ $quote->customer?->taxProfile && $quote->customer->taxProfile->tax_status === 'ACTIVO' ? $quote->customer->taxProfile->id : '' }}" data-terms="{{ $quote->payment_terms }}" @selected(old('quote_id') == $quote->id)>{{ $quote->number }} · {{ $quoteStatuses[$quote->status] ?? $quote->status }} · {{ $quote->customer->legal_name ?? 'Consumidor final' }} · {{ number_format((float) $fuelLine->quantity, 2) }} gal</option>@empty<option value="" disabled>No hay cotizaciones pendientes de gas</option>@endforelse</select><span id="quote-note" class="mt-1 block text-xs font-normal text-slate-500">Se listan los borradores, las emitidas y las aprobadas. Al elegir una, los galones se facturan con el precio vigente.</span></label>
             <label>Manguera<select name="dispenser_id" required><option value="">Seleccione la manguera usada</option>@foreach($dispensers as $dispenser)<option value="{{ $dispenser->id }}" @selected(old('dispenser_id')==$dispenser->id)>{{ $dispenser->code }} · {{ $dispenser->tank?->name ?? 'Tanque principal' }}</option>@endforeach</select></label>
             <label>Vendido por<input type="hidden" name="operator_id" value="{{ auth()->id() }}"><div class="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800"><span>{{ auth()->user()->name }} · {{ auth()->user()->role_label }}</span><span class="text-xs font-bold uppercase tracking-wide text-emerald-600">Sesión actual</span></div></label>
             <label>Facturar por<select id="quantity-mode" name="quantity_mode" required><option value="amount" @selected(old('quantity_mode')==='amount')>Monto en pesos</option><option value="gallons" @selected(old('quantity_mode')==='gallons')>Cantidad de galones</option></select></label>
@@ -41,8 +93,9 @@
             <label id="payment-reference-field" class="hidden">Código o número del pago<input id="payment-reference" name="payment_reference" value="{{ old('payment_reference') }}" placeholder="Transferencia o cheque" maxlength="100"><span id="payment-reference-help" class="mt-1 block text-xs font-normal text-slate-500">Se conserva como evidencia de la operación.</span></label>
             <label>Tipo de comprobante<select id="document-type" name="document_type" required>@foreach($documentTypes as $authorization)<option value="{{ $authorization->document_type }}" data-government="{{ in_array($authorization->document_type, ['B15','E45'], true) ? '1' : '0' }}" @selected(old('document_type','E32')===$authorization->document_type)>{{ $authorization->document_type }} · {{ $documentLabels[$authorization->document_type] ?? 'Comprobante fiscal' }} · {{ $authorization->remaining_count }} disponibles</option>@endforeach</select><span class="mt-1 block text-xs font-normal text-slate-500">Para una entidad pública use B15 o E45 con su RNC.</span></label>
             <input id="customer-tax-profile-id" type="hidden" name="customer_tax_profile_id" value="{{ old('customer_tax_profile_id') }}">
-            <label>Cliente<input id="customer-name" name="customer_name" value="{{ old('customer_name','Consumidor final') }}" placeholder="Ej. Ministerio ABC o Consumidor final" maxlength="180"><span id="customer-profile-status" class="mt-1 block text-xs font-normal text-slate-500">E32 no requiere identificación. E31 y B15/E45 consultan el RNC.</span></label>
+            <label>Cliente<input id="customer-name" name="customer_name" value="{{ old('customer_name','Consumidor final') }}" placeholder="Ej. Ministerio ABC o Consumidor final" maxlength="180"><span id="customer-profile-status" class="mt-1 block text-xs font-normal text-slate-500">E32 menor a RD$ 250,000 no requiere identificación. E31, E44 y E45 consultan el RNC.</span></label>
             <label>RNC o cédula<input id="customer-tax-id" name="customer_tax_id" value="{{ old('customer_tax_id') }}" placeholder="RNC: 401-01006-2 · Cédula: 001-1234567-8" maxlength="30"><span id="customer-tax-help" class="mt-1 block text-xs font-normal text-slate-500">Introduzca el RNC y salga del campo para consultar.</span></label>
+            <label id="foreign-tax-field" class="hidden sm:col-span-2">Pasaporte / ID Extranjero<input id="foreign-tax-id" name="foreign_tax_id" value="{{ old('foreign_tax_id') }}" placeholder="Ej. P98765432 (exportación o extranjero sin RNC)" maxlength="30"><span class="mt-1 block text-xs font-normal text-slate-500">Úselo en E46 Exportaciones o para comprador extranjero en E32 ≥ RD$ 250,000.</span></label>
         </div>
         <aside class="rounded-3xl bg-slate-950 p-6 text-white">
             <p class="text-xs font-bold uppercase tracking-widest text-slate-400">Resumen de cobro</p>
@@ -53,7 +106,66 @@
 </section>
 @endif
 
-<section class="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm"><div class="border-b border-slate-100 p-6"><h2 class="text-lg font-black">Ventas registradas</h2><p class="text-sm text-slate-500">Historial trazable; las anulaciones conservan la operación original.</p></div><div class="overflow-x-auto"><table class="min-w-full"><thead class="bg-slate-50"><tr><th class="px-5 py-3 text-left text-xs font-bold uppercase text-slate-500">Venta / NCF</th><th class="px-5 py-3 text-left text-xs font-bold uppercase text-slate-500">Manguera</th><th class="px-5 py-3 text-left text-xs font-bold uppercase text-slate-500">Galones</th><th class="px-5 py-3 text-left text-xs font-bold uppercase text-slate-500">Total</th><th class="px-5 py-3 text-left text-xs font-bold uppercase text-slate-500">Pago</th><th class="px-5 py-3 text-left text-xs font-bold uppercase text-slate-500">Estado</th><th class="px-5 py-3 text-right text-xs font-bold uppercase text-slate-500">Acción</th></tr></thead><tbody class="divide-y divide-slate-100">@forelse($sales as $sale)<tr><td class="px-5 py-4"><p class="font-bold">{{ $sale->sale_number }}</p><p class="text-xs text-slate-500">{{ $sale->invoice?->ncf ?? 'Sin NCF' }} · {{ $sale->sold_at->format('d/m/Y H:i') }}</p></td><td class="px-5 py-4 text-sm font-semibold">{{ $sale->dispenser->code }}</td><td class="px-5 py-4 text-sm">{{ number_format((float)$sale->gallons,4) }}</td><td class="px-5 py-4 text-sm font-bold">RD$ {{ number_format((float)$sale->total,2) }}</td><td class="px-5 py-4 text-sm">{{ ['cash'=>'Efectivo','card'=>'Tarjeta','transfer'=>'Transferencia','bonogas'=>'BONOGAS','cheque'=>'Cheque'][$sale->payment_method] ?? $sale->payment_method }}@if($sale->payment_reference)<span class="block text-xs text-slate-500">Código: {{ $sale->payment_reference }}</span>@endif</td><td class="px-5 py-4"><span class="rounded-full px-2.5 py-1 text-xs font-bold {{ $sale->status==='completed' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700' }}">{{ $sale->status==='completed' ? 'Completada' : 'Anulada' }}</span></td><td class="px-5 py-4 text-right"><a href="{{ route('sales.show',$sale) }}" class="text-sm font-bold text-blue-700">Ver factura</a></td></tr>@empty<tr><td colspan="7" class="px-5 py-12 text-center text-sm text-slate-500">Todavía no hay ventas registradas.</td></tr>@endforelse</tbody></table></div>@if($sales->hasPages())<div class="border-t border-slate-100 p-5">{{ $sales->links() }}</div>@endif</section>
+@php($paymentLabels = ['cash' => 'Efectivo', 'card' => 'Tarjeta', 'transfer' => 'Transferencia', 'bonogas' => 'BONOGAS', 'cheque' => 'Cheque'])
+@php($hasSalesFilters = request()->hasAny(['search', 'status', 'from', 'to']))
+<section class="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+    <div class="flex flex-col gap-4 border-b border-slate-100 p-5 lg:flex-row lg:items-end lg:justify-between">
+        <div>
+            <h2 class="text-lg font-black">Ventas recientes</h2>
+            <p class="text-sm text-slate-500">{{ $sales->total() }} {{ $sales->total() === 1 ? 'venta' : 'ventas' }} · 8 por página. El comprobante, los galones y el pago se abren en la factura.</p>
+        </div>
+        <form method="get" class="grid w-full gap-2 sm:grid-cols-2 lg:w-auto lg:grid-cols-[14rem_9rem_9rem_9rem_auto]">
+            <input type="search" name="search" value="{{ request('search') }}" placeholder="Venta, NCF o cliente" class="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm">
+            <select name="status" class="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm">
+                <option value="">Todos los estados</option>
+                <option value="completed" @selected(request('status') === 'completed')>Completadas</option>
+                <option value="voided" @selected(request('status') === 'voided')>Anuladas</option>
+            </select>
+            <input type="date" name="from" value="{{ request('from') }}" aria-label="Desde" class="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm">
+            <input type="date" name="to" value="{{ request('to') }}" aria-label="Hasta" class="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm">
+            <div class="flex gap-2">
+                <button class="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white">Buscar</button>
+                @if($hasSalesFilters)<a href="{{ route('sales.index') }}" class="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-bold text-slate-600">Limpiar</a>@endif
+            </div>
+        </form>
+    </div>
+    <div class="max-h-[28rem] overflow-auto">
+        <table class="min-w-full text-sm" data-responsive-table>
+            <thead class="sticky top-0 z-10 bg-slate-50 text-left text-xs uppercase text-slate-500">
+                <tr>
+                    <th class="px-5 py-3">Venta</th>
+                    <th class="px-5 py-3">Cliente</th>
+                    <th class="px-5 py-3">Total</th>
+                    <th class="px-5 py-3">Estado</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+                @forelse($sales as $sale)
+                    <tr>
+                        <td class="px-5 py-3" data-label="Venta">
+                            <a class="font-bold text-slate-900 hover:text-blue-700" href="{{ route('sales.show', $sale) }}">{{ $sale->sale_number }}</a>
+                            <span class="block text-xs text-slate-500">{{ $sale->sold_at->format('d/m/Y H:i') }} · {{ $sale->invoice?->ncf ?? 'Sin NCF' }} · {{ $sale->dispenser?->code ?? '—' }}</span>
+                        </td>
+                        <td class="px-5 py-3" data-label="Cliente">{{ $sale->customer_name ?: 'Consumidor final' }}</td>
+                        <td class="px-5 py-3" data-label="Total">
+                            <span class="font-bold">RD$ {{ number_format((float) $sale->total, 2) }}</span>
+                            <span class="block text-xs text-slate-500">{{ $paymentLabels[$sale->payment_method] ?? $sale->payment_method }}</span>
+                        </td>
+                        <td class="px-5 py-3" data-label="Estado">
+                            <span class="rounded-full px-2.5 py-1 text-xs font-bold {{ $sale->status === 'completed' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700' }}">{{ $sale->status === 'completed' ? 'Completada' : 'Anulada' }}</span>
+                        </td>
+                    </tr>
+                @empty
+                    <tr><td class="px-5 py-10 text-center text-sm text-slate-500" colspan="4">No hay ventas con ese criterio.</td></tr>
+                @endforelse
+            </tbody>
+        </table>
+    </div>
+    <div class="border-t border-slate-100 px-5 py-4">
+        <p class="text-xs text-slate-500">@if($sales->total() === 0)Sin resultados.@else Mostrando {{ $sales->firstItem() }}–{{ $sales->lastItem() }} de {{ $sales->total() }}.@endif</p>
+        @if($sales->hasPages())<div class="mt-3">{{ $sales->links() }}</div>@endif
+    </div>
+</section>
 
 @if($activeShift && $station->sale_price_per_gallon && $documentTypes->isNotEmpty())
 <script nonce="{{ $cspNonce ?? '' }}">
@@ -62,27 +174,41 @@
     const amount = document.querySelector('#sale-amount'), gallons = document.querySelector('#sale-gallons'), payment = document.querySelector('#payment-method'), received = document.querySelector('#amount-received');
     const amountField = document.querySelector('#amount-field'), gallonsField = document.querySelector('#gallons-field'), receivedField = document.querySelector('#received-field'), referenceField = document.querySelector('#payment-reference-field'), reference = document.querySelector('#payment-reference');
     const documentType = document.querySelector('#document-type'), customerTaxId = document.querySelector('#customer-tax-id'), customerName = document.querySelector('#customer-name'), customerProfileId = document.querySelector('#customer-tax-profile-id'), customerProfileStatus = document.querySelector('#customer-profile-status');
+    const quoteSelect = document.querySelector('#sale-quote'), quoteNote = document.querySelector('#quote-note');
+    const selectedQuote = () => quoteSelect?.selectedOptions[0]?.value ? quoteSelect.selectedOptions[0] : null;
     const update = () => {
-        const byAmount = mode.value === 'amount'; amountField.classList.toggle('hidden', !byAmount); gallonsField.classList.toggle('hidden', byAmount);
-        amount.required = byAmount; gallons.required = !byAmount;
+        const quote = selectedQuote();
+        const quoteCredit = quote?.dataset.terms === 'credit';
+        if (quote && mode.value !== 'gallons') mode.value = 'gallons';
+        const byAmount = mode.value === 'amount';
+        amountField.classList.toggle('hidden', !byAmount); gallonsField.classList.toggle('hidden', byAmount);
+        amount.required = byAmount; gallons.required = !byAmount; gallons.readOnly = Boolean(quote);
         const total = byAmount ? Number(amount.value || 0) : Number(gallons.value || 0) * price;
         const qty = byAmount && price > 0 ? total / price : Number(gallons.value || 0);
-        const isCash = payment.value === 'cash'; const needsReference = ['transfer', 'cheque'].includes(payment.value); const isGovernmentDocument = documentType.selectedOptions[0]?.dataset.government === '1';
+        const isCash = payment.value === 'cash' && !quoteCredit; const needsReference = !quoteCredit && ['transfer', 'cheque'].includes(payment.value);
         receivedField.classList.toggle('hidden', !isCash); received.required = isCash;
         referenceField.classList.toggle('hidden', !needsReference); reference.required = needsReference;
         if (needsReference) document.querySelector('#payment-reference-help').textContent = payment.value === 'cheque' ? 'Registre el código o número visible del cheque.' : 'Registre el código o número de la transferencia.';
-        const requiresCustomer = ['E31', 'B15', 'E45'].includes(documentType.value);
-        customerTaxId.required = requiresCustomer; customerName.required = requiresCustomer;
-        document.querySelector('#customer-tax-help').textContent = requiresCustomer ? 'El RNC/cédula se verificará en línea antes de emitir.' : 'E32 se emite a consumidor final.';
+        const requiresRncLookup = ['E31', 'B01', 'E44', 'B14', 'B15', 'E45'].includes(documentType.value);
+        const isHighValueE32 = documentType.value === 'E32' && total >= 250000;
+        const isExport = documentType.value === 'E46';
+        const foreignField = document.querySelector('#foreign-tax-field');
+        const foreignInput = document.querySelector('#foreign-tax-id');
+        if (foreignField) foreignField.classList.toggle('hidden', !(isExport || isHighValueE32));
+        customerTaxId.required = requiresRncLookup || (isHighValueE32 && !foreignInput?.value);
+        customerName.required = requiresRncLookup || isExport || isHighValueE32;
+        document.querySelector('#customer-tax-help').textContent = requiresRncLookup
+            ? 'El RNC/cédula se verificará en línea antes de emitir.'
+            : (isHighValueE32 ? 'E32 ≥ RD$ 250,000 exige identificar al comprador (RNC/Cédula o Pasaporte).' : 'E32 menor a RD$ 250,000 se emite a consumidor final (RFCE automático).');
         document.querySelector('#summary-gallons').textContent = qty.toFixed(4);
         document.querySelector('#summary-total').textContent = `RD$ ${total.toFixed(2)}`;
         document.querySelector('#summary-change').textContent = `RD$ ${Math.max(0, Number(received.value || 0) - total).toFixed(2)}`;
     };
-    [mode, amount, gallons, payment, received, reference, documentType].forEach(el => { el?.addEventListener('input', update); el?.addEventListener('change', update); });
+    [mode, amount, gallons, payment, received, reference, documentType, document.querySelector('#foreign-tax-id')].forEach(el => { el?.addEventListener('input', update); el?.addEventListener('change', update); });
     let lookupTimer;
     const lookupRnc = async () => {
         const normalized = customerTaxId.value.replace(/\D/g, '');
-        if (!['E31', 'B15', 'E45'].includes(documentType.value) || ![9, 11].includes(normalized.length)) return;
+        if (!['E31', 'B01', 'E44', 'B14', 'B15', 'E45'].includes(documentType.value) || ![9, 11].includes(normalized.length)) return;
         customerProfileStatus.textContent = 'Consultando RNC…'; customerProfileStatus.className = 'mt-1 block text-xs font-normal text-blue-700';
         try {
             const response = await fetch(`{{ route('sales.customer-rnc') }}?customer_tax_id=${encodeURIComponent(normalized)}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
@@ -101,10 +227,32 @@
             customerProfileStatus.className = 'mt-1 block text-xs font-normal text-red-700';
         }
     };
+    const applyQuote = () => {
+        const quote = selectedQuote();
+        if (!quote) {
+            gallons.readOnly = false;
+            customerTaxId.readOnly = false;
+            if (quoteNote) quoteNote.textContent = 'Al elegir una cotización, los galones se facturan con el precio vigente y se descuentan del inventario una sola vez.';
+            update();
+            return;
+        }
+        mode.value = 'gallons';
+        gallons.value = quote.dataset.gallons || '';
+        if (quote.dataset.customer) customerName.value = quote.dataset.customer;
+        customerTaxId.value = quote.dataset.tax || '';
+        customerProfileId.value = quote.dataset.profile || '';
+        customerName.readOnly = Boolean(quote.dataset.profile);
+        customerTaxId.readOnly = Boolean(quote.dataset.tax);
+        if (quoteNote) quoteNote.textContent = quote.dataset.terms === 'credit'
+            ? 'Cotización a crédito: la factura abre la cuenta por cobrar. Los galones salen de la cotización.'
+            : 'Los galones salen de la cotización. Elija la manguera, el comprobante y la forma de pago.';
+        update();
+    };
+    quoteSelect?.addEventListener('change', applyQuote);
     customerTaxId?.addEventListener('blur', lookupRnc);
     customerTaxId?.addEventListener('input', () => { customerProfileId.value = ''; customerName.readOnly = false; clearTimeout(lookupTimer); lookupTimer = setTimeout(lookupRnc, 700); });
-    documentType?.addEventListener('change', () => { customerProfileId.value = ''; customerName.readOnly = false; update(); if (documentType.value === 'E32') { customerName.value = 'Consumidor final'; customerTaxId.value = ''; } });
-    update();
+    documentType?.addEventListener('change', () => { if (selectedQuote()) { update(); return; } customerProfileId.value = ''; customerName.readOnly = false; update(); if (documentType.value === 'E32') { customerName.value = 'Consumidor final'; customerTaxId.value = ''; } });
+    applyQuote();
 })();
 </script>
 @endif

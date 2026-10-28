@@ -2,9 +2,15 @@
 
 namespace App\Services\Payments;
 
+use App\Models\BankTransferSubmission;
 use App\Models\CheckoutOrder;
+use App\Models\Company;
+use App\Models\User;
 use App\Notifications\CheckoutOrderNotification;
+use App\Notifications\LicenseRenewalAdminNotification;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
+use Throwable;
 
 class CheckoutNotificationService
 {
@@ -32,9 +38,55 @@ class CheckoutNotificationService
             return false;
         }
 
-        Notification::route('mail', [$order->customer_email => $order->customer_name])
-            ->notify(new CheckoutOrderNotification($order, $event));
+        try {
+            Notification::route('mail', [$order->customer_email => $order->customer_name])
+                ->notify(new CheckoutOrderNotification($order, $event));
 
-        return true;
+            return true;
+        } catch (Throwable $e) {
+            Log::warning('Fallo al enviar notificación comercial al cliente: '.$e->getMessage(), [
+                'order_uuid' => $order->uuid,
+                'customer_email' => $order->customer_email,
+            ]);
+
+            return false;
+        }
+    }
+
+    /**
+     * Envía una alerta inmediata al administrador (starlin056@gmail.com) cuando
+     * un cliente envía un comprobante de transferencia para renovación o suscripción.
+     */
+    public function sendAdminRenewalAlert(
+        CheckoutOrder $order,
+        BankTransferSubmission $submission,
+        ?Company $company = null,
+        ?User $user = null
+    ): bool {
+        $adminEnabled = (bool) config('payments.admin_notification.enabled', true);
+        if (! $adminEnabled) {
+            return false;
+        }
+
+        $adminEmail = (string) config('payments.admin_notification.email', 'starlin056@gmail.com');
+        $adminName = (string) config('payments.admin_notification.name', 'Pedro Starlin Ureña Cruz');
+
+        if (blank($adminEmail)) {
+            return false;
+        }
+
+        try {
+            Notification::route('mail', [$adminEmail => $adminName])
+                ->notify(new LicenseRenewalAdminNotification($order, $submission, $company, $user));
+
+            return true;
+        } catch (Throwable $e) {
+            Log::warning('Fallo al enviar notificación de renovación al administrador: '.$e->getMessage(), [
+                'order_uuid' => $order->uuid,
+                'admin_email' => $adminEmail,
+            ]);
+
+            return false;
+        }
     }
 }
