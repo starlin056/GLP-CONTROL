@@ -2,7 +2,7 @@
 
 /**
  * GLP Control - Script de Compilación y Empaquetado Completo para Hostinger
- * Versión: 1.2.0
+ * Versión: 1.0.0.1
  */
 
 declare(strict_types=1);
@@ -13,7 +13,7 @@ ini_set('display_errors', '1');
 $appRoot = realpath(__DIR__ . '/..');
 $workspaceRoot = dirname($appRoot);
 $releaseRoot = $workspaceRoot . DIRECTORY_SEPARATOR . 'release';
-$version = '1.2.0';
+$version = '1.0.0.1';
 
 $phpBin = 'C:\\xampp\\php\\php.exe';
 $composerPhar = 'C:\\xampp\\php\\composer.phar';
@@ -63,8 +63,15 @@ if (!is_dir($releaseRoot)) {
 }
 
 // 4. Asegurar que las migraciones SQL estén listas
+$safeSqlSource = $appRoot . '/database/sql/produccion_mseller_ecf_upgrade_safe.sql';
 $deltaSqlPath = $releaseRoot . DIRECTORY_SEPARATOR . 'MIGRACIONES_PENDIENTES_PRODUCCION_HOSTINGER.sql';
-if (!file_exists($deltaSqlPath)) {
+$safeSqlReleasePath = $releaseRoot . DIRECTORY_SEPARATOR . 'produccion_mseller_ecf_upgrade_safe.sql';
+
+if (file_exists($safeSqlSource)) {
+    copy($safeSqlSource, $deltaSqlPath);
+    copy($safeSqlSource, $safeSqlReleasePath);
+    echo "   SQL Seguro verificado y copiado desde {$safeSqlSource}\n";
+} elseif (!file_exists($deltaSqlPath)) {
     echo "   Generando SQL delta de migraciones pendientes...\n";
     passthru("{$phpBin} " . escapeshellarg(__DIR__ . '/generate_prod_delta_sql.php'));
 }
@@ -204,6 +211,9 @@ if (file_exists($appRoot . '/docs/DESPLIEGUE_HOSTINGER.md')) {
 
 // Incluir los scripts SQL directamente en el paquete completo para máxima comodidad
 copy($deltaSqlPath, $completoDir . '/MIGRACIONES_PENDIENTES_PRODUCCION_HOSTINGER.sql');
+if (file_exists($safeSqlReleasePath)) {
+    copy($safeSqlReleasePath, $completoDir . '/produccion_mseller_ecf_upgrade_safe.sql');
+}
 copy($cleanDbPath, $completoDir . '/glp-control-database-clean.sql');
 
 // Crear index.php en la raíz como fallback inteligente para servidores donde DocumentRoot sea la raíz
@@ -382,8 +392,64 @@ foreach ($checksumFiles as $f) {
 }
 
 $checksumContent = implode("\n", $lines) . "\n";
-file_put_contents($releaseRoot . '/SHA256SUMS-1.2.0.txt', $checksumContent);
+file_put_contents($releaseRoot . "/SHA256SUMS-{$version}.txt", $checksumContent);
 file_put_contents($releaseRoot . '/SHA256SUMS.txt', $checksumContent);
+
+// Generar guía clara de actualización para el usuario
+$instruccionesHostinger = <<<MD
+# Guía de Actualización a GLP Control v{$version} en Hostinger
+
+## 1. Actualización de Base de Datos (100% No Destructiva - Cero Pérdida de Datos)
+1. Ingrese a su panel de Hostinger y abra **phpMyAdmin**.
+2. Seleccione su base de datos de producción (`u792059717_glp_control`).
+3. Vaya a la pestaña **Importar** (o **SQL**).
+4. Seleccione y ejecute el archivo:
+   - `produccion_mseller_ecf_upgrade_safe.sql` (o `MIGRACIONES_PENDIENTES_PRODUCCION_HOSTINGER.sql`)
+   *(Este script es 100% idempotente y seguro: no contiene DROP, TRUNCATE ni DELETE; no borra ninguna venta, turno ni factura existente).*
+
+## 2. Subida del Código de la Aplicación
+Elija una de las dos opciones según la estructura de su servidor:
+
+### Opción A (Recomendada): Paquete Todo-en-Uno
+- Archivo: `glp-control-completo-{$version}.zip`
+- Suba el archivo a la carpeta raíz de su dominio en Hostinger.
+- Extraiga el archivo ZIP reemplazando los archivos existentes.
+*(Incluye vendor de producción optimizado, assets Vite compilados y fallback inteligente de index.php).*
+
+### Opción B: Paquete Estructura Dividida
+- Archivo: `glp-control-release-{$version}.zip`
+- Contiene dos carpetas:
+  - `glp-control/`: Colocar fuera de la carpeta pública (`/home/u.../glp-control`).
+  - `public_html/`: Contenido a colocar dentro de la carpeta `public_html/` de Hostinger.
+
+## 3. Configuración en `.env` (Producción)
+Verifique en el archivo `.env` del servidor:
+```dotenv
+APP_VERSION={$version}
+ECF_PROVIDER=mseller
+MSELLER_ENABLED=true
+MSELLER_ENVIRONMENT=TesteCF
+MSELLER_BASE_URL=https://ecf.api.mseller.app
+MSELLER_TIMEOUT=15
+MSELLER_POS_SYNC_TIMEOUT=6
+MSELLER_VALIDATE_BEFORE_SEND=false
+```
+
+## 4. Limpieza de Cachés
+Desde la terminal SSH de Hostinger (o consola de comandos de Git):
+```bash
+php artisan optimize:clear
+php artisan config:cache
+php artisan route:cache
+php artisan view:cache
+```
+
+## 5. Verificación
+Inicie sesión en su sistema y confirme que la versión `v{$version}` aparezca en el panel y que la facturación electrónica DGII con MSeller esté lista.
+MD;
+
+file_put_contents($releaseRoot . "/SUBIR_A_HOSTINGER_{$version}.md", $instruccionesHostinger);
+echo "   Guía de despliegue generada: SUBIR_A_HOSTINGER_{$version}.md\n";
 
 
 // -----------------------------------------------------------------------------

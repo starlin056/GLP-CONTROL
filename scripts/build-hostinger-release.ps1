@@ -1,5 +1,5 @@
 param(
-    [string]$Version = '1.2.0',
+    [string]$Version = '1.0.0.1',
     [string]$CleanDatabase = 'glp_control_release_clean'
 )
 

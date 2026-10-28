@@ -10,9 +10,9 @@ class SystemUpdatesController extends Controller
     {
         return response()->json([
             'version' => config('app.version'),
-            'revision' => '2026.10.26-novedades',
+            'revision' => '2026.10.28-v1.0.0.1',
             'title' => 'Novedades y Actualizaciones del Sistema',
-            'subtitle' => 'Seguridad reforzada, rendimiento acelerado y nuevas herramientas comerciales en camino.',
+            'subtitle' => 'Facturación electrónica DGII nativa con MSeller, validación oficial de RNC y carga cifrada de certificados .p12.',
             'items' => [
                 [
                     'tag' => 'Facturación e-CF',
@@ -21,8 +21,8 @@ class SystemUpdatesController extends Controller
                     'status' => 'completed',
                     'status_label' => 'Completada',
                     'icon' => 'document-check',
-                    'title' => 'Facturación Electrónica DGII y e-CF Integrada (ZarelaFact)',
-                    'message' => 'Emisión oficial de Comprobantes Fiscales Electrónicos ante la DGII: Facturas de Crédito Fiscal (E31), Facturas de Consumo (E32) y Notas de Crédito (E34) automáticas al anular ventas. Incluye asistente interactivo incrustado para certificación ante la DGII, subida directa de certificado .p12 sin intermediarios y control de límites y cuotas fiscales desde el panel Master.',
+                    'title' => 'Facturación Electrónica DGII Multi-Tenant (MSeller e-CF)',
+                    'message' => 'Emisión oficial de los 10 tipos de Comprobantes Fiscales Electrónicos ante la DGII (E31 a E47): validación en línea de RNC oficial en DGII con razón social inmutable, carga segura de certificados .p12 con cifrado KMS de extremo a extremo, anulación de secuencias no emitidas ANECF, conciliación fiscal del turno de caja y doble capa comercial con cuota incluida y tope mayorista.',
                 ],
                 [
                     'tag' => 'Productividad',
