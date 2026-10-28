@@ -61,8 +61,13 @@ foreach ($directory in @('migrations', 'seeders')) {
     New-Item -ItemType Directory -Path $destination -Force | Out-Null
     Get-ChildItem -LiteralPath (Join-Path $appRoot "database\$directory") -Force | Copy-Item -Destination $destination -Recurse -Force
 }
-foreach ($file in @('artisan', 'composer.json', 'composer.lock', '.env.hostinger.example', '.htaccess', 'DESPLIEGUE_HOSTINGER.md')) {
-    Copy-Item -LiteralPath (Join-Path $appRoot $file) -Destination (Join-Path $privateRoot $file)
+foreach ($file in @('artisan', 'composer.json', 'composer.lock', '.env.example', '.htaccess')) {
+    if (Test-Path (Join-Path $appRoot $file)) {
+        Copy-Item -LiteralPath (Join-Path $appRoot $file) -Destination (Join-Path $privateRoot $file)
+    }
+}
+if (Test-Path (Join-Path $appRoot "docs\DESPLIEGUE_HOSTINGER.md")) {
+    Copy-Item -LiteralPath (Join-Path $appRoot "docs\DESPLIEGUE_HOSTINGER.md") -Destination (Join-Path $privateRoot "DESPLIEGUE_HOSTINGER.md")
 }
 
 foreach ($directory in @(

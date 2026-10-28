@@ -191,14 +191,15 @@ $rootFiles = [
     'composer.lock',
     '.htaccess',
     '.env.example',
-    '.env.hostinger.example',
     'README.md',
-    'DESPLIEGUE_HOSTINGER.md',
 ];
 foreach ($rootFiles as $file) {
     if (file_exists($appRoot . '/' . $file)) {
         copy($appRoot . '/' . $file, $completoDir . '/' . $file);
     }
+}
+if (file_exists($appRoot . '/docs/DESPLIEGUE_HOSTINGER.md')) {
+    copy($appRoot . '/docs/DESPLIEGUE_HOSTINGER.md', $completoDir . '/DESPLIEGUE_HOSTINGER.md');
 }
 
 // Incluir los scripts SQL directamente en el paquete completo para máxima comodidad

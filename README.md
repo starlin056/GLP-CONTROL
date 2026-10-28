@@ -354,10 +354,16 @@ laravel-app/
 
 ## Documentación Adicional
 
-- [DOCUMENTACION_SISTEMA.md](DOCUMENTACION_SISTEMA.md) — Manual técnico integral de arquitectura y seguridad.
-- [MANUAL_USUARIO.md](MANUAL_USUARIO.md) — Guía de operación para cajeros, administradores y cuenta Master.
-- [docs/entitlements-y-documentos-comerciales.md](docs/entitlements-y-documentos-comerciales.md) — Especificación de cotizaciones y cuentas por cobrar.
-- [docs/runbook-migracion-entitlements.md](docs/runbook-migracion-entitlements.md) — Runbook de migración de entitlements.
+Todos los manuales técnicos, guías operativas y runbooks se encuentran centralizados en el directorio [`docs/`](docs/):
+
+- [`docs/DOCUMENTACION_SISTEMA.md`](docs/DOCUMENTACION_SISTEMA.md) — Manual técnico integral de arquitectura, base de datos y seguridad.
+- [`docs/MANUAL_USUARIO.md`](docs/MANUAL_USUARIO.md) — Guía de operación paso a paso para cajeros, administradores y cuenta Master.
+- [`docs/INSTALACION_Y_OPERACION.md`](docs/INSTALACION_Y_OPERACION.md) — Guía de instalación, configuración de colas, cron y respaldos.
+- [`docs/DESPLIEGUE_HOSTINGER.md`](docs/DESPLIEGUE_HOSTINGER.md) — Instrucciones de empaque y despliegue en producción Hostinger.
+- [`docs/PLAN_SEGURIDAD_Y_DESPLIEGUE_HOSTINGER.md`](docs/PLAN_SEGURIDAD_Y_DESPLIEGUE_HOSTINGER.md) — Protocolos de endurecimiento, políticas de seguridad y cabeceras.
+- [`docs/PAGOS_PRODUCCION.md`](docs/PAGOS_PRODUCCION.md) — Configuración de pasarelas de pago, transferencias y PayPal.
+- [`docs/entitlements-y-documentos-comerciales.md`](docs/entitlements-y-documentos-comerciales.md) — Especificación de cotizaciones y cuentas por cobrar.
+- [`docs/runbook-migracion-entitlements.md`](docs/runbook-migracion-entitlements.md) — Runbook de migración de entitlements.
 
 ---
 
