@@ -73,7 +73,7 @@ class SecurityHeaders
                 "img-src 'self' data: https:",
                 "font-src 'self' data:",
                 "style-src 'self' 'nonce-{$cspNonce}'",
-                "style-src-attr 'none'",
+                "style-src-attr 'unsafe-inline'",
                 "script-src 'self' 'nonce-{$cspNonce}'{$paypalScripts}",
                 "script-src-attr 'none'",
                 "worker-src 'self'",

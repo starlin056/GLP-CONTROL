@@ -10,10 +10,20 @@ class SystemUpdatesController extends Controller
     {
         return response()->json([
             'version' => config('app.version'),
-            'revision' => '2026.10.28-v1.0.0.1',
+            'revision' => '2026.11.05-v1.0.0.2',
             'title' => 'Novedades y Actualizaciones del Sistema',
-            'subtitle' => 'Facturación electrónica DGII nativa con MSeller, validación oficial de RNC y carga cifrada de certificados .p12.',
+            'subtitle' => 'Emisión oficial en Producción DGII (e-CF), webhooks HMAC blindados y mejoras de seguridad.',
             'items' => [
+                [
+                    'tag' => 'Producción e-CF',
+                    'tag_color' => 'emerald',
+                    'priority' => true,
+                    'status' => 'completed',
+                    'status_label' => 'Completada',
+                    'icon' => 'document-check',
+                    'title' => 'Puesta en Producción Oficial DGII y Receptor Webhook Blindado (v1.0.0.2)',
+                    'message' => 'Habilitación completa para emisión en entorno de Producción Oficial e-CF ante la DGII: receptor Webhook HMAC-SHA256 con filtrado seguro de eventos de prueba, validación diagnóstica de esquemas desde el panel Master, detección integral de credenciales multi-tenant aisladas y rediseño corporativo de los flujos de recuperación y actualización de contraseñas.',
+                ],
                 [
                     'tag' => 'Facturación e-CF',
                     'tag_color' => 'emerald',
@@ -22,7 +32,7 @@ class SystemUpdatesController extends Controller
                     'status_label' => 'Completada',
                     'icon' => 'document-check',
                     'title' => 'Facturación Electrónica DGII Multi-Tenant (MSeller e-CF)',
-                    'message' => 'Emisión oficial de los 10 tipos de Comprobantes Fiscales Electrónicos ante la DGII (E31 a E47): validación en línea de RNC oficial en DGII con razón social inmutable, carga segura de certificados .p12 con cifrado KMS de extremo a extremo, anulación de secuencias no emitidas ANECF, conciliación fiscal del turno de caja y doble capa comercial con cuota incluida y tope mayorista.',
+                    'message' => 'Emisión oficial de los 10 tipos de Comprobantes Fiscales Electrónicos ante la DGII (E31, E32, E34 hasta E47): validación en línea de RNC oficial en DGII con razón social inmutable, carga segura de certificados .p12 con cifrado KMS de extremo a extremo, anulación de secuencias no emitidas ANECF, conciliación fiscal del turno de caja y doble capa comercial con cuota incluida y tope mayorista.',
                 ],
                 [
                     'tag' => 'Productividad',

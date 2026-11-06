@@ -22,12 +22,21 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        // Garantizar que Vite localice manifest.json tanto si DocumentRoot apunta a /public como a la raíz.
-        if (! file_exists(public_path('build/manifest.json')) && file_exists(public_path('public/build/manifest.json'))) {
-            \Illuminate\Support\Facades\Vite::useBuildDirectory('public/build');
-        } elseif (file_exists(base_path('public/build/manifest.json')) && file_exists(public_path('build/manifest.json'))) {
-            if (filemtime(base_path('public/build/manifest.json')) > filemtime(public_path('build/manifest.json'))) {
+        // Garantizar que Vite localice manifest.json sin importar cómo se haya desplegado:
+        if (! file_exists(public_path('build/manifest.json'))) {
+            if (file_exists(public_path('manifest.json'))) {
+                \Illuminate\Support\Facades\Vite::useBuildDirectory('');
+            } elseif (file_exists(public_path('public/build/manifest.json'))) {
                 \Illuminate\Support\Facades\Vite::useBuildDirectory('public/build');
+            } elseif (file_exists(base_path('public/build/manifest.json'))) {
+                \Illuminate\Support\Facades\Vite::useBuildDirectory('public/build');
+            } elseif (file_exists(base_path('build/manifest.json'))) {
+                \Illuminate\Support\Facades\Vite::useBuildDirectory('../build');
+            }
+        } elseif (file_exists(public_path('manifest.json'))) {
+            // Si hay un manifest.json suelto en public_path más reciente que build/manifest.json
+            if (filemtime(public_path('manifest.json')) > filemtime(public_path('build/manifest.json'))) {
+                \Illuminate\Support\Facades\Vite::useBuildDirectory('');
             }
         }
 

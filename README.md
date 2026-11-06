@@ -6,6 +6,7 @@ Control integral de despacho en pista, tanques de GLP, dispensadores, turnos de 
 
 ![GLP Control — Portada del Sistema](portada.png)
 
+[![Version](https://img.shields.io/badge/Version-v1.0.0.2-2563EB?style=flat-square)](CHANGELOG.md)
 [![PHP Version](https://img.shields.io/badge/PHP-8.2%2B-777BB4?style=flat-square&logo=php&logoColor=white)](https://php.net)
 [![Laravel Version](https://img.shields.io/badge/Laravel-12.x-FF2D20?style=flat-square&logo=laravel&logoColor=white)](https://laravel.com)
 [![Tailwind CSS](https://img.shields.io/badge/TailwindCSS-4.x-38B2AC?style=flat-square&logo=tailwind-css&logoColor=white)](https://tailwindcss.com)
@@ -356,6 +357,8 @@ laravel-app/
 
 Todos los manuales técnicos, guías operativas y runbooks se encuentran centralizados en el directorio [`docs/`](docs/):
 
+- [`CHANGELOG.md`](CHANGELOG.md) — Registro histórico detallado de versiones, mejoras y parches de seguridad.
+- [`docs/ESTADO_PROYECTO.md`](docs/ESTADO_PROYECTO.md) — Reporte ejecutivo del estado operativo actual, módulos en producción y hoja de ruta.
 - [`docs/DOCUMENTACION_SISTEMA.md`](docs/DOCUMENTACION_SISTEMA.md) — Manual técnico integral de arquitectura, base de datos y seguridad.
 - [`docs/MANUAL_USUARIO.md`](docs/MANUAL_USUARIO.md) — Guía de operación paso a paso para cajeros, administradores y cuenta Master.
 - [`docs/INSTALACION_Y_OPERACION.md`](docs/INSTALACION_Y_OPERACION.md) — Guía de instalación, configuración de colas, cron y respaldos.

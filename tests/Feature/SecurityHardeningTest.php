@@ -97,9 +97,11 @@ class SecurityHardeningTest extends TestCase
         $response = $this->get(route('home'))->assertOk();
         $csp = (string) $response->headers->get('Content-Security-Policy');
 
-        $this->assertStringNotContainsString("'unsafe-inline'", $csp);
-        $this->assertStringContainsString("style-src-attr 'none'", $csp);
+        $this->assertMatchesRegularExpression("~script-src 'self' 'nonce-[A-Za-z0-9+/=]+'~", $csp);
+        $this->assertMatchesRegularExpression("~style-src 'self' 'nonce-[A-Za-z0-9+/=]+'~", $csp);
+        $this->assertStringContainsString("style-src-attr 'unsafe-inline'", $csp);
         $this->assertStringContainsString("script-src-attr 'none'", $csp);
+        $this->assertStringContainsString("https://ecf.mseller.app", $csp);
         $this->assertStringContainsString("https://zarelafact.com", $csp);
         $this->assertMatchesRegularExpression("~'nonce-[A-Za-z0-9+/=]+'~", $csp);
         $this->assertDoesNotMatchRegularExpression('/\son(?:click|load|error|submit|change)=/i', $response->getContent());

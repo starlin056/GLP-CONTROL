@@ -13,6 +13,15 @@ class MSellerWebhookController extends Controller
 {
     public function handle(Request $request): JsonResponse
     {
+        if ($request->isMethod('get')) {
+            return response()->json([
+                'ok' => true,
+                'status' => 'active',
+                'service' => 'MSeller e-CF Webhook Receiver',
+                'message' => 'El endpoint de webhook está activo y listo para recibir eventos POST firmados de MSeller.',
+            ], 200);
+        }
+
         $rawBody = (string) $request->getContent();
         $signatureHeader = (string) $request->header('X-Ecf-Signature', '');
 
@@ -39,9 +48,25 @@ class MSellerWebhookController extends Controller
             return response()->json(['error' => 'Signature verification failed'], 401);
         }
 
-        // Evento de prueba desde el panel de MSeller
-        if ($request->header('X-Ecf-Test') === 'true' || ($payload['test'] ?? false) === true) {
-            return response()->json(['received' => true, 'test' => true], 200);
+        // Evento de prueba desde el panel de MSeller (ignorado para documentos reales, responde 200 OK)
+        $isTestEvent = filter_var($request->header('X-Ecf-Test', false), FILTER_VALIDATE_BOOLEAN)
+            || filter_var($payload['test'] ?? false, FILTER_VALIDATE_BOOLEAN)
+            || filter_var(($payload['data'] ?? [])['test'] ?? false, FILTER_VALIDATE_BOOLEAN)
+            || filter_var($payload['is_test'] ?? false, FILTER_VALIDATE_BOOLEAN)
+            || str_starts_with(strtoupper((string) ($payload['eventType'] ?? $payload['event'] ?? '')), 'TEST');
+
+        if ($isTestEvent) {
+            \Illuminate\Support\Facades\Log::info('MSeller Webhook [TEST EVENT IGNORED]: Evento de prueba recibido e ignorado correctamente.', [
+                'event' => $payload['eventType'] ?? $payload['event'] ?? 'TEST',
+                'deliveryId' => $request->header('X-Ecf-Delivery-Id'),
+                'eNCF' => $payload['eNCF'] ?? $payload['encf'] ?? null,
+            ]);
+
+            return response()->json([
+                'received' => true,
+                'test' => true,
+                'message' => 'Test event received and ignored in production environment.',
+            ], 200);
         }
 
         $deliveryId = trim((string) $request->header('X-Ecf-Delivery-Id', ''));
@@ -188,30 +213,43 @@ class MSellerWebhookController extends Controller
         $data = is_array($payload['data'] ?? null) ? $payload['data'] : $payload;
         $rnc = preg_replace('/\D+/', '', (string) ($data['rnc'] ?? $data['rncEmisor'] ?? $payload['rnc'] ?? ''));
 
-        $candidates = collect();
+        // 1. Intentar con la empresa que coincide con el RNC
         if ($rnc !== '') {
-            $candidates = Company::query()->get()->filter(
+            $matched = Company::query()->get()->filter(
                 fn (Company $c) => preg_replace('/\D+/', '', (string) $c->tax_id) === $rnc
             );
+            foreach ($matched as $candidate) {
+                $secret = (string) ($candidate->mseller_webhook_secret ?? '');
+                if ($secret !== '' && $this->verifyHash($signedMessage, $secret, $providedHash)) {
+                    return $candidate;
+                }
+            }
         }
 
-        if ($candidates->isEmpty()) {
-            $candidates = Company::query()->whereNotNull('mseller_webhook_secret')->get();
-        }
-
-        foreach ($candidates as $candidate) {
+        // 2. Si no coincide el RNC o es un evento de prueba con RNC ficticio, probar contra empresas con secreto
+        $allWithSecrets = Company::query()->whereNotNull('mseller_webhook_secret')->get();
+        foreach ($allWithSecrets as $candidate) {
             $secret = (string) ($candidate->mseller_webhook_secret ?? '');
-            if ($secret !== '' && hash_equals(hash_hmac('sha256', $signedMessage, $secret), $providedHash)) {
+            if ($secret !== '' && $this->verifyHash($signedMessage, $secret, $providedHash)) {
                 return $candidate;
             }
         }
 
+        // 3. Fallback a secreto global en .env si está definido
         $globalSecret = (string) config('services.mseller.webhook_secret', '');
-        if ($globalSecret !== '' && hash_equals(hash_hmac('sha256', $signedMessage, $globalSecret), $providedHash)) {
-            return $candidates->first();
+        if ($globalSecret !== '' && $this->verifyHash($signedMessage, $globalSecret, $providedHash)) {
+            return $allWithSecrets->first() ?: Company::first();
         }
 
         return false;
+    }
+
+    private function verifyHash(string $signedMessage, string $secret, string $providedHash): bool
+    {
+        $cleanSecret = str_starts_with($secret, 'whsec_') ? substr($secret, 6) : $secret;
+
+        return hash_equals(hash_hmac('sha256', $signedMessage, $secret), $providedHash)
+            || hash_equals(hash_hmac('sha256', $signedMessage, $cleanSecret), $providedHash);
     }
 }
 

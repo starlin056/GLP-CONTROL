@@ -61,7 +61,7 @@ Route::get('/checkout/status/{checkoutOrder:uuid}/paypal', [PayPalCheckoutContro
 Route::post('/checkout/status/{checkoutOrder:uuid}/paypal/order', [PayPalCheckoutController::class, 'createPublicOrder'])->middleware('throttle:checkout')->name('checkout.paypal.order');
 Route::post('/checkout/status/{checkoutOrder:uuid}/paypal/capture', [PayPalCheckoutController::class, 'capturePublic'])->middleware('throttle:checkout')->name('checkout.paypal.capture');
 Route::post('/webhooks/paypal', [PayPalWebhookController::class, 'handle'])->middleware('throttle:payment-webhook')->name('webhooks.paypal');
-Route::post('/webhooks/mseller/ecf', [MSellerWebhookController::class, 'handle'])->middleware('throttle:payment-webhook')->name('webhooks.mseller.ecf');
+Route::match(['get', 'post'], '/webhooks/mseller/ecf', [MSellerWebhookController::class, 'handle'])->middleware('throttle:payment-webhook')->name('webhooks.mseller.ecf');
 Route::get('/renovar-licencia/{company}/{user}', [LicensePaymentController::class, 'showExpiredRenewal'])->middleware(['signed', 'throttle:60,1'])->name('license.renew.expired');
 Route::post('/renovar-licencia/{company}/{user}', [LicensePaymentController::class, 'processRenewalTransfer'])->middleware(['signed', 'throttle:checkout'])->name('license.renew.expired.submit');
 Route::post('/renovar-licencia/{company}/{user}/paypal/order', [PayPalCheckoutController::class, 'createExpiredRenewalOrder'])->middleware(['signed', 'throttle:checkout'])->name('license.renew.expired.paypal.order');
@@ -110,6 +110,7 @@ Route::middleware('auth')->group(function () {
                 Route::patch('/companies/{company}/toggle', [MasterCompanyController::class, 'toggle'])->middleware('throttle:critical')->name('companies.toggle');
                 Route::put('/companies/{company}/mseller', [MasterCompanyController::class, 'updateMseller'])->middleware('throttle:critical')->name('companies.mseller.update');
                 Route::post('/companies/{company}/mseller/test', [MasterCompanyController::class, 'testMseller'])->middleware('throttle:critical')->name('companies.mseller.test');
+                Route::post('/companies/{company}/mseller/test-invoice', [MasterCompanyController::class, 'testInvoice'])->middleware('throttle:critical')->name('companies.mseller.test-invoice');
                 Route::post('/companies/{company}/mseller/certificate', [MasterCompanyController::class, 'uploadCertificate'])->middleware('throttle:critical')->name('companies.mseller.certificate.upload');
                 Route::get('/licenses', [MasterLicenseController::class, 'index'])->name('licenses.index');
                 Route::post('/licenses', [MasterLicenseController::class, 'store'])->middleware('throttle:critical')->name('licenses.store');

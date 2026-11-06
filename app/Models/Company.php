@@ -147,7 +147,10 @@ class Company extends Model
 
     public function hasCustomMsellerCredentials(): bool
     {
-        return filled($this->mseller_email);
+        return filled($this->mseller_email)
+            || filled($this->mseller_api_key_ecf)
+            || filled($this->mseller_api_key_testecf)
+            || filled($this->mseller_password);
     }
 
     public function hasMsellerCredentials(?string $environment = null): bool

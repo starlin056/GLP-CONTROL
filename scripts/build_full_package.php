@@ -2,7 +2,7 @@
 
 /**
  * GLP Control - Script de Compilación y Empaquetado Completo para Hostinger
- * Versión: 1.0.0.1
+ * Versión: 1.0.0.2
  */
 
 declare(strict_types=1);
@@ -13,7 +13,7 @@ ini_set('display_errors', '1');
 $appRoot = realpath(__DIR__ . '/..');
 $workspaceRoot = dirname($appRoot);
 $releaseRoot = $workspaceRoot . DIRECTORY_SEPARATOR . 'release';
-$version = '1.0.0.1';
+$version = '1.0.0.2';
 
 $phpBin = 'C:\\xampp\\php\\php.exe';
 $composerPhar = 'C:\\xampp\\php\\composer.phar';
@@ -236,7 +236,19 @@ if (file_exists($maintenance = __DIR__.'/storage/framework/maintenance.php')) {
 require __DIR__.'/vendor/autoload.php';
 
 $app = require_once __DIR__.'/bootstrap/app.php';
-$app->usePublicPath(__DIR__.'/public');
+
+$publicCandidates = [
+    __DIR__ . '/public',
+    __DIR__,
+];
+$selectedPublic = __DIR__;
+foreach ($publicCandidates as $candidate) {
+    if (file_exists($candidate . '/build/manifest.json') || file_exists($candidate . '/manifest.json')) {
+        $selectedPublic = $candidate;
+        break;
+    }
+}
+$app->usePublicPath($selectedPublic);
 
 $app->handleRequest(\Illuminate\Http\Request::capture());
 PHP;
@@ -369,6 +381,33 @@ foreach ($filesSplit as $file) {
 $zipSplit->close();
 echo "   ZIP dividido generado con {$splitCount} archivos. Tamaño: " . round(filesize($splitZip) / 1024 / 1024, 2) . " MB.\n\n";
 
+// Generar paquete rápido de assets build/ (útil si solo se requiere refrescar la carpeta build de Hostinger)
+echo "   Generando build.zip y build-{$version}.zip...\n";
+$buildZip = $releaseRoot . DIRECTORY_SEPARATOR . 'build.zip';
+$buildZipV = $releaseRoot . DIRECTORY_SEPARATOR . "build-{$version}.zip";
+$realBuild = realpath($appRoot . '/public/build');
+if ($realBuild && is_dir($realBuild)) {
+    foreach ([$buildZip, $buildZipV] as $bZip) {
+        if (file_exists($bZip)) @unlink($bZip);
+        $z = new ZipArchive();
+        if ($z->open($bZip, ZipArchive::CREATE | ZipArchive::OVERWRITE) === true) {
+            $bFiles = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator($realBuild, RecursiveDirectoryIterator::SKIP_DOTS),
+                RecursiveIteratorIterator::LEAVES_ONLY
+            );
+            foreach ($bFiles as $f) {
+                if (!$f->isDir()) {
+                    $fPath = $f->getRealPath();
+                    $relPath = 'build/' . str_replace('\\', '/', substr($fPath, strlen($realBuild) + 1));
+                    $z->addFile($fPath, $relPath);
+                }
+            }
+            $z->close();
+        }
+    }
+    echo "   build.zip generado correctamente.\n\n";
+}
+
 
 // -----------------------------------------------------------------------------
 // 7. CÁLCULO DE CHECKSUMS SHA256
@@ -377,6 +416,7 @@ echo "7. Calculando sumas de verificación SHA256...\n";
 $checksumFiles = [
     $completoZip,
     $splitZip,
+    $buildZipV,
     $deltaSqlPath,
     $cleanDbPath,
 ];

@@ -5,9 +5,12 @@ namespace App\Http\Controllers\Master;
 use App\Http\Controllers\Controller;
 use App\Models\CommercialPlan;
 use App\Models\Company;
+use App\Models\EcfDocument;
+use App\Models\Invoice;
 use App\Models\License;
 use App\Models\Role;
 use App\Services\AuditService;
+use App\Services\EcfPayloadBuilder;
 use App\Services\MSellerEcfService;
 use App\Services\UserProvisioningService;
 use Illuminate\Http\Request;
@@ -211,6 +214,74 @@ class CompanyController extends Controller
         return $result['ok']
             ? redirect()->route('master.companies.show', ['company' => $company, 'tab' => 'mseller'])->with('status', $result['message'])
             : redirect()->route('master.companies.show', ['company' => $company, 'tab' => 'mseller'])->withErrors(['mseller' => $result['message']]);
+    }
+
+    public function testInvoice(Request $request, Company $company, MSellerEcfService $mseller, EcfPayloadBuilder $builder, AuditService $audit)
+    {
+        if (! $mseller->enabled($company) || ! $mseller->isConfigured($company)) {
+            return redirect()
+                ->route('master.companies.show', ['company' => $company, 'tab' => 'mseller'])
+                ->withErrors(['mseller' => 'Las credenciales de MSeller e-CF aún no están activas para esta empresa.']);
+        }
+
+        $rnc = preg_replace('/\D+/', '', (string) $company->tax_id) ?? '';
+        if (! in_array(strlen($rnc), [9, 11], true)) {
+            return redirect()
+                ->route('master.companies.show', ['company' => $company, 'tab' => 'mseller'])
+                ->withErrors(['mseller' => 'Registre un RNC válido (9 u 11 dígitos) en Datos de la empresa antes de probar e-CF.']);
+        }
+
+        try {
+            $sampleInvoice = new Invoice([
+                'company_id' => $company->id,
+                'document_type' => 'E32',
+                'ncf' => 'E320000000001',
+                'issued_at' => now(),
+                'customer_name' => 'Consumidor Final Prueba',
+                'customer_type' => 'consumer',
+                'subtotal' => '137.30',
+                'tax' => '0.00',
+                'total' => '137.30',
+                'payment_condition' => 'cash',
+            ]);
+            $sampleInvoice->setRelation('company', $company);
+            $sampleInvoice->setRelation('items', collect());
+
+            $sampleEcf = new EcfDocument([
+                'company_id' => $company->id,
+                'document_type' => 'E32',
+                'encf' => 'E320000000001',
+                'environment' => $company->activeMsellerEnvironment(),
+            ]);
+            $sampleEcf->setRelation('invoice', $sampleInvoice);
+            $sampleEcf->setRelation('company', $company);
+
+            $payload = $builder->build($sampleEcf);
+            $validation = $mseller->validateDocument($payload, $company);
+
+            $audit->record($request, 'master_mseller_test_invoice_validated', 'companies', $company, [
+                'environment' => $company->activeMsellerEnvironment(),
+            ]);
+
+            return redirect()
+                ->route('master.companies.show', ['company' => $company, 'tab' => 'mseller'])
+                ->with('status', 'Esquema e-CF E32 validado exitosamente contra MSeller (' . $company->activeMsellerEnvironment() . ').');
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            $msg = $e->validator->errors()->first() ?: $e->getMessage();
+
+            return redirect()
+                ->route('master.companies.show', ['company' => $company, 'tab' => 'mseller'])
+                ->withErrors(['mseller' => $msg]);
+        } catch (\Throwable $e) {
+            $msg = $e->getMessage();
+            if (str_contains($msg, 'CERTIFICATE_NOT_CONFIGURED')) {
+                $msg = 'Falta certificado digital (.p12): suba su certificado tributario directamente en su cuenta de MSeller o en el formulario de abajo.';
+            }
+
+            return redirect()
+                ->route('master.companies.show', ['company' => $company, 'tab' => 'mseller'])
+                ->withErrors(['mseller' => $msg]);
+        }
     }
 
     public function uploadCertificate(Request $request, Company $company, MSellerEcfService $mseller, AuditService $audit)

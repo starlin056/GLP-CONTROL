@@ -109,13 +109,15 @@ class SystemUpdatesAndRoadmapTest extends TestCase
         // Verificación de Estados (completadas vs en desarrollo)
         $items = collect($data['items']);
         $this->assertTrue($items[0]['priority'] ?? false);
-        $this->assertStringContainsString('Facturación Electrónica DGII', $items[0]['title']);
-        $this->assertStringContainsString('ZarelaFact', $items[0]['title']);
+        $this->assertStringContainsString('Producción Oficial DGII', $items[0]['title']);
         $this->assertTrue($items[1]['priority'] ?? false);
-        $this->assertStringContainsString('Buscador Global', $items[1]['title']);
-        $this->assertStringContainsString('Cotizaciones de gas propano en el punto de venta', $items[2]['title']);
-        $this->assertStringContainsString('descuento en porcentaje', $items[2]['message']);
-        $this->assertSame('2026.10.26-novedades', $data['revision']);
+        $this->assertStringContainsString('Facturación Electrónica DGII', $items[1]['title']);
+        $this->assertStringContainsString('MSeller', $items[1]['title']);
+        $this->assertTrue($items[2]['priority'] ?? false);
+        $this->assertStringContainsString('Buscador Global', $items[2]['title']);
+        $this->assertStringContainsString('Cotizaciones de gas propano en el punto de venta', $items[3]['title']);
+        $this->assertStringContainsString('descuento en porcentaje', $items[3]['message']);
+        $this->assertSame('2026.11.05-v1.0.0.2', $data['revision']);
 
         $completedItems = $items->where('status', 'completed');
         $inProgressItems = $items->where('status', 'in_progress');

@@ -28,12 +28,20 @@
                     <h2 class="mt-1 text-xl font-black text-slate-900">Credenciales MSeller e-CF de {{ $company->trade_name ?: $company->legal_name }}</h2>
                     <p class="mt-1 text-xs text-slate-500">Todas las contraseñas, API Keys y secretos Webhook se cifran con AES-256 en la base de datos. El cliente nunca ve la tarifa mayorista de MSeller.</p>
                 </div>
-                <form method="post" action="{{ route('master.companies.mseller.test', $company) }}">
-                    @csrf
-                    <button class="rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-800">
-                        Probar Login MSeller
-                    </button>
-                </form>
+                <div class="flex flex-wrap items-center gap-2">
+                    <form method="post" action="{{ route('master.companies.mseller.test', $company) }}">
+                        @csrf
+                        <button class="rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-800">
+                            Probar Login MSeller
+                        </button>
+                    </form>
+                    <form method="post" action="{{ route('master.companies.mseller.test-invoice', $company) }}">
+                        @csrf
+                        <button class="rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700">
+                            Probar Emisión e-CF (E32)
+                        </button>
+                    </form>
+                </div>
             </div>
 
             <div class="grid gap-4 sm:grid-cols-3 text-xs">
