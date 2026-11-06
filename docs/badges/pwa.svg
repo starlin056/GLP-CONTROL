@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="20" role="img" aria-label="PWA: Ready">
+  <title>PWA: Ready</title>
+  <g shape-rendering="crispEdges">
+    <rect width="52" height="20" fill="#334155"/>
+    <rect x="52" width="44" height="20" fill="#5A0FC8"/>
+  </g>
+  <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="110">
+    <svg x="5" y="3" width="14" height="14" viewBox="0 0 24 24" fill="#fff"><path d="M17 1.01L7 1c-1.1 0-2 .9-2 2v18c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-1.99-2-1.99zM17 19H7V5h10v14zm-4.2-5.78v1.75l3.2-2.99L12.8 9v1.7c-3.11.43-4.35 2.56-4.8 4.7 1.11-1.5 2.58-2.18 4.8-2.18z"/></svg>
+    <text x="345" y="140" textLength="249" transform="scale(.1)">PWA</text>
+    <text x="740" y="140" textLength="340" transform="scale(.1)">Ready</text>
+  </g>
+</svg>

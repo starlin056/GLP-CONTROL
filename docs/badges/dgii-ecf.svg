@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="230" height="20" role="img" aria-label="DGII e-CF: Ley 32-23 | Dec. 587-24">
+  <title>DGII e-CF: Ley 32-23 | Dec. 587-24</title>
+  <g shape-rendering="crispEdges">
+    <rect width="83" height="20" fill="#334155"/>
+    <rect x="83" width="147" height="20" fill="#059669"/>
+  </g>
+  <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="110">
+    <svg x="5" y="3" width="14" height="14" viewBox="0 0 24 24" fill="#fff"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-1.4 14.6l-3.6-3.6 1.41-1.41 2.19 2.18 5.19-5.18 1.41 1.41-6.6 6.6z"/></svg>
+    <text x="500" y="140" textLength="555" transform="scale(.1)">DGII e-CF</text>
+    <text x="1565" y="140" textLength="1370" transform="scale(.1)">Ley 32-23 | Dec. 587-24</text>
+  </g>
+</svg>
