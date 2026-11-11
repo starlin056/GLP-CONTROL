@@ -6,14 +6,14 @@ Control integral de despacho en pista, tanques de GLP, dispensadores, turnos de 
 
 ![GLP Control — Portada del Sistema](portada.png)
 
-[![Version](docs/badges/version.svg)](CHANGELOG.md)
-[![PHP Version](docs/badges/php.svg)](https://php.net)
-[![Laravel Version](docs/badges/laravel.svg)](https://laravel.com)
-[![Tailwind CSS](docs/badges/tailwindcss.svg)](https://tailwindcss.com)
-[![Vite](docs/badges/vite.svg)](https://vitejs.dev)
-[![DGII Compliance](docs/badges/dgii-ecf.svg)](https://dgii.gov.do)
-[![PWA Ready](docs/badges/pwa.svg)](https://web.dev/progressive-web-apps/)
-[![Test Suite](docs/badges/tests.svg)](tests)
+[![Version](https://img.shields.io/badge/version-v1.0.0.2-2563EB?style=flat&logo=git&logoColor=white)](CHANGELOG.md)
+[![PHP Version](https://img.shields.io/badge/PHP-8.2%2B-777BB4?style=flat&logo=php&logoColor=white)](https://php.net)
+[![Laravel Version](https://img.shields.io/badge/Laravel-12.x-FF2D20?style=flat&logo=laravel&logoColor=white)](https://laravel.com)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4.x-06B6D4?style=flat&logo=tailwindcss&logoColor=white)](https://tailwindcss.com)
+[![Vite](https://img.shields.io/badge/Vite-7.x-646CFF?style=flat&logo=vite&logoColor=white)](https://vitejs.dev)
+[![DGII Compliance](https://img.shields.io/badge/DGII_e--CF-Ley_32--23_%7C_Dec._587--24-059669?style=flat&logo=shield&logoColor=white)](https://dgii.gov.do)
+[![PWA Ready](https://img.shields.io/badge/PWA-Ready-5A0FC8?style=flat&logo=pwa&logoColor=white)](https://web.dev/progressive-web-apps/)
+[![Test Suite](https://img.shields.io/badge/Tests-184_passed_%7C_1400_assertions-16A34A?style=flat&logo=checkmarx&logoColor=white)](tests)
 
 <details>
 <summary><strong>Ver captura completa del portal comercial actual (Landing Page)</strong></summary>

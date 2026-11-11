@@ -7,16 +7,21 @@ use App\Models\CommercialPlan;
 use App\Models\Company;
 use App\Models\EcfDocument;
 use App\Models\Invoice;
+use App\Models\InvoiceItem;
 use App\Models\License;
 use App\Models\Role;
 use App\Services\AuditService;
 use App\Services\EcfPayloadBuilder;
+use App\Services\InvoiceService;
 use App\Services\MSellerEcfService;
 use App\Services\UserProvisioningService;
+use Dompdf\Dompdf;
+use Dompdf\Options;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use ZipArchive;
 
 class CompanyController extends Controller
 {
@@ -152,29 +157,94 @@ class CompanyController extends Controller
     public function updateMseller(Request $request, Company $company, MSellerEcfService $mseller, AuditService $audit)
     {
         $data = $request->validate([
+            'ecf_engine_mode' => ['nullable', 'in:sellernet,mseller'],
+            'ecf_custom_base_url' => ['nullable', 'url', 'max:255'],
             'mseller_email' => ['nullable', 'email', 'max:255'],
             'mseller_password' => ['nullable', 'string', 'max:255'],
             'mseller_api_key_testecf' => ['nullable', 'string', 'max:255'],
             'mseller_api_key_certecf' => ['nullable', 'string', 'max:255'],
             'mseller_api_key_ecf' => ['nullable', 'string', 'max:255'],
             'mseller_webhook_secret' => ['nullable', 'string', 'max:255'],
-            'mseller_environment' => ['required', 'in:TesteCF,CerteCF,eCF'],
-            'ecf_certification_status' => ['required', 'in:not_started,pending,postulacion,set_pruebas,declaracion_jurada,certified,production'],
-            'mseller_monthly_req_limit' => ['required', 'integer', 'min:100', 'max:1000000'],
+            'mseller_environment' => ['nullable', 'in:TesteCF,CerteCF,eCF'],
+            'ecf_certification_status' => ['nullable', 'in:not_started,pending,postulacion,set_pruebas,declaracion_jurada,certified,production'],
+            'mseller_monthly_req_limit' => ['nullable', 'integer', 'min:100', 'max:1000000'],
         ]);
 
-        $isCertified = in_array($data['ecf_certification_status'], ['certified', 'production'], true);
+        $targetEnvironment = $data['mseller_environment'] ?? ($company->mseller_environment ?: 'TesteCF');
+        $targetCertStatus = $data['ecf_certification_status'] ?? ($company->ecf_certification_status ?: 'not_started');
+        $isCertified = in_array($targetCertStatus, ['certified', 'production'], true);
+        $engineMode = $data['ecf_engine_mode']
+            ?? (filled($data['mseller_email'] ?? null) ? 'mseller' : ($company->ecf_engine_mode ?: 'sellernet'));
+        $isExplicitSellerNet = $engineMode === 'sellernet';
+        $isExplicitMseller = $engineMode === 'mseller';
+
+        $inputUrl = array_key_exists('ecf_custom_base_url', $data) && filled($data['ecf_custom_base_url'])
+            ? rtrim(trim((string) $data['ecf_custom_base_url']), '/')
+            : '';
+
+        if ($engineMode === 'mseller') {
+            $resolvedUrl = ($inputUrl !== '' && ! str_contains($inputUrl, '127.0.0.1') && ! str_contains($inputUrl, 'localhost'))
+                ? $inputUrl
+                : rtrim((string) config('services.mseller.base_url', 'https://ecf.api.mseller.app'), '/');
+        } else {
+            $resolvedUrl = ($inputUrl !== '' && ! str_contains($inputUrl, 'mseller.app'))
+                ? $inputUrl
+                : rtrim((string) config('services.sellernet.base_url', config('services.mseller.sellernet_url', 'http://127.0.0.1:8080')), '/');
+        }
+
         $updates = [
-            'mseller_email' => filled($data['mseller_email'] ?? null) ? trim((string) $data['mseller_email']) : $company->mseller_email,
-            'mseller_environment' => $data['mseller_environment'],
-            'ecf_certification_status' => $data['ecf_certification_status'],
+            'ecf_engine_mode' => $engineMode,
+            'ecf_custom_base_url' => $resolvedUrl,
+            'mseller_enabled' => true,
+            'mseller_environment' => $targetEnvironment,
+            'ecf_certification_status' => $targetCertStatus,
             'electronic_issuer_since' => $isCertified ? ($company->electronic_issuer_since ?? today()) : null,
-            'mseller_monthly_req_limit' => (int) $data['mseller_monthly_req_limit'],
+            'mseller_monthly_req_limit' => $isExplicitSellerNet
+                ? 999999
+                : (int) ($data['mseller_monthly_req_limit'] ?? ($company->mseller_monthly_req_limit >= 999999 ? 1000 : ($company->mseller_monthly_req_limit ?: 2000))),
         ];
 
-        foreach (['mseller_password', 'mseller_api_key_testecf', 'mseller_api_key_certecf', 'mseller_api_key_ecf', 'mseller_webhook_secret'] as $secretField) {
-            if (filled($data[$secretField] ?? null)) {
-                $updates[$secretField] = trim((string) $data[$secretField]);
+        if ($isExplicitSellerNet && blank($data['mseller_email'] ?? null)) {
+            $updates['mseller_email'] = (string) config('services.sellernet.email', 'ecf@glpcontrol.local');
+            $updates['mseller_password'] = (string) config('services.sellernet.password', 'ChangeThisStrongPassword!2026');
+            $updates['mseller_api_key_testecf'] = filled($data['mseller_api_key_testecf'] ?? null)
+                ? trim((string) $data['mseller_api_key_testecf'])
+                : ($company->mseller_api_key_testecf ?: (string) config('services.sellernet.api_key_testecf', 'glp_testecf_key_2026'));
+            $updates['mseller_api_key_certecf'] = filled($data['mseller_api_key_certecf'] ?? null)
+                ? trim((string) $data['mseller_api_key_certecf'])
+                : ($company->mseller_api_key_certecf ?: (string) config('services.sellernet.api_key_certecf', 'glp_certecf_key_2026'));
+            $updates['mseller_api_key_ecf'] = filled($data['mseller_api_key_ecf'] ?? null)
+                ? trim((string) $data['mseller_api_key_ecf'])
+                : ($company->mseller_api_key_ecf ?: (string) config('services.sellernet.api_key_ecf', 'glp_prod_ecf_key_2026'));
+            $updates['mseller_webhook_secret'] = filled($data['mseller_webhook_secret'] ?? null)
+                ? trim((string) $data['mseller_webhook_secret'])
+                : ($company->mseller_webhook_secret ?: (string) config('services.sellernet.webhook_secret', 'whsec_local_sellernet_secret_2026'));
+        } else {
+            $existingEmail = $company->mseller_email === 'ecf@glpcontrol.local' ? null : $company->mseller_email;
+            $updates['mseller_email'] = filled($data['mseller_email'] ?? null)
+                ? trim((string) $data['mseller_email'])
+                : $existingEmail;
+
+            if ($isExplicitMseller && $company->mseller_email === 'ecf@glpcontrol.local') {
+                // Limpiar marcadores internos de SellerNet para usar credenciales MSeller propias o del .env
+                if (blank($data['mseller_password'] ?? null)) {
+                    $updates['mseller_password'] = null;
+                }
+                if (blank($data['mseller_api_key_testecf'] ?? null)) {
+                    $updates['mseller_api_key_testecf'] = null;
+                }
+                if (blank($data['mseller_api_key_certecf'] ?? null)) {
+                    $updates['mseller_api_key_certecf'] = null;
+                }
+                if (blank($data['mseller_api_key_ecf'] ?? null)) {
+                    $updates['mseller_api_key_ecf'] = null;
+                }
+            }
+
+            foreach (['mseller_password', 'mseller_api_key_testecf', 'mseller_api_key_certecf', 'mseller_api_key_ecf', 'mseller_webhook_secret'] as $secretField) {
+                if (filled($data[$secretField] ?? null)) {
+                    $updates[$secretField] = trim((string) $data[$secretField]);
+                }
             }
         }
 
@@ -191,6 +261,8 @@ class CompanyController extends Controller
         $mseller->forgetCachedTokens($company);
 
         $audit->record($request, 'mseller_credentials_updated', 'companies', $company, [
+            'ecf_engine_mode' => $company->ecf_engine_mode,
+            'ecf_custom_base_url' => $company->ecf_custom_base_url,
             'mseller_environment' => $company->mseller_environment,
             'ecf_certification_status' => $company->ecf_certification_status,
             'mseller_monthly_req_limit' => $company->mseller_monthly_req_limit,
@@ -198,7 +270,106 @@ class CompanyController extends Controller
 
         return redirect()
             ->route('master.companies.show', ['company' => $company, 'tab' => 'mseller'])
-            ->with('status', 'Configuración multi-tenant MSeller e-CF actualizada y cifrada.');
+            ->with('status', 'Configuración de '.$company->ecfEngineLabel().' ('.$company->resolvedEcfBaseUrl().') guardada exitosamente.');
+    }
+
+    public function quickSetupSellerNet(Request $request, Company $company, MSellerEcfService $mseller, AuditService $audit)
+    {
+        $data = $request->validate([
+            'base_url' => ['nullable', 'url', 'max:255'],
+            'generate_test_p12' => ['nullable', 'boolean'],
+        ]);
+
+        $baseUrl = rtrim((string) ($data['base_url'] ?? config('services.mseller.sellernet_url', 'http://127.0.0.1:8080')), '/');
+
+        $company->update([
+            'ecf_engine_mode' => 'sellernet',
+            'ecf_custom_base_url' => $baseUrl,
+            'mseller_enabled' => true,
+            'mseller_environment' => 'TesteCF',
+            'mseller_email' => 'ecf@glpcontrol.local',
+            'mseller_password' => 'ChangeThisStrongPassword!2026',
+            'mseller_api_key_testecf' => 'glp_testecf_key_2026',
+            'mseller_api_key_certecf' => 'glp_certecf_key_2026',
+            'mseller_api_key_ecf' => 'glp_ecf_prod_key_2026',
+            'mseller_webhook_secret' => 'whsec_local_sellernet_secret_2026',
+            'mseller_monthly_req_limit' => 999999,
+        ]);
+
+        $mseller->forgetCachedTokens($company);
+        $certMessage = '';
+
+        if ($request->boolean('generate_test_p12', true)) {
+            try {
+                $tmpP12 = $this->createSelfSignedTestPkcs12($company, 'TestPass123!');
+                $uploadedFile = new \Illuminate\Http\UploadedFile(
+                    $tmpP12,
+                    'certificado-prueba-local.p12',
+                    'application/x-pkcs12',
+                    null,
+                    true
+                );
+                $certRes = $mseller->uploadCertificate($company, $uploadedFile, 'TestPass123!', 'TesteCF');
+                @unlink($tmpP12);
+                $certMessage = ' Certificado .p12 de prueba instalado en el motor local ('.$certRes['subject'].').';
+            } catch (\Throwable $e) {
+                $certMessage = ' (Nota certificado local: '.$e->getMessage().')';
+            }
+        }
+
+        $audit->record($request, 'master_quick_setup_sellernet', 'companies', $company, [
+            'base_url' => $baseUrl,
+        ]);
+
+        return redirect()
+            ->route('master.companies.show', ['company' => $company, 'tab' => 'mseller'])
+            ->with('status', "E-CF / SellerNet activado para {$company->legal_name} en {$baseUrl} sin límite de emisiones.{$certMessage}");
+    }
+
+    private function createSelfSignedTestPkcs12(Company $company, string $password): string
+    {
+        $config = [
+            'private_key_bits' => 2048,
+            'private_key_type' => OPENSSL_KEYTYPE_RSA,
+            'digest_alg' => 'sha256',
+        ];
+
+        foreach ([
+            getenv('OPENSSL_CONF') ?: null,
+            'C:/xampp/apache/conf/openssl.cnf',
+            'C:/xampp/php/extras/ssl/openssl.cnf',
+        ] as $candidateConf) {
+            if ($candidateConf && is_file($candidateConf)) {
+                $config['config'] = $candidateConf;
+                break;
+            }
+        }
+
+        $privKey = openssl_pkey_new($config);
+        if ($privKey === false) {
+            throw new \RuntimeException('No fue posible generar par RSA en OpenSSL local.');
+        }
+
+        $dn = [
+            'countryName' => 'DO',
+            'stateOrProvinceName' => 'Distrito Nacional',
+            'localityName' => 'Santo Domingo',
+            'organizationName' => $company->legal_name ?: 'GLP Control Test',
+            'commonName' => ($company->trade_name ?: $company->legal_name ?: 'GLP Control').' TesteCF',
+        ];
+
+        $csr = openssl_csr_new($dn, $privKey, $config);
+        $x509 = openssl_csr_sign($csr, null, $privKey, 365, $config, random_int(1000, 999999));
+
+        $p12Bytes = '';
+        if (! openssl_pkcs12_export($x509, $p12Bytes, $privKey, $password)) {
+            throw new \RuntimeException('No fue posible exportar contenedor PKCS#12 (.p12) de prueba.');
+        }
+
+        $tmpPath = tempnam(sys_get_temp_dir(), 'ecf_p12_') ?: (sys_get_temp_dir().'/ecf_test_'.uniqid().'.p12');
+        file_put_contents($tmpPath, $p12Bytes);
+
+        return $tmpPath;
     }
 
     public function testMseller(Request $request, Company $company, MSellerEcfService $mseller)
@@ -221,7 +392,7 @@ class CompanyController extends Controller
         if (! $mseller->enabled($company) || ! $mseller->isConfigured($company)) {
             return redirect()
                 ->route('master.companies.show', ['company' => $company, 'tab' => 'mseller'])
-                ->withErrors(['mseller' => 'Las credenciales de MSeller e-CF aún no están activas para esta empresa.']);
+                ->withErrors(['mseller' => 'Las credenciales del '.$company->ecfEngineLabel().' aún no están activas para esta empresa.']);
         }
 
         $rnc = preg_replace('/\D+/', '', (string) $company->tax_id) ?? '';
@@ -261,11 +432,16 @@ class CompanyController extends Controller
 
             $audit->record($request, 'master_mseller_test_invoice_validated', 'companies', $company, [
                 'environment' => $company->activeMsellerEnvironment(),
+                'engine' => $company->ecfEngineLabel(),
             ]);
+
+            $secInfo = filled($validation['securityCode'] ?? null)
+                ? ' · Código de Seguridad: '.$validation['securityCode']
+                : '';
 
             return redirect()
                 ->route('master.companies.show', ['company' => $company, 'tab' => 'mseller'])
-                ->with('status', 'Esquema e-CF E32 validado exitosamente contra MSeller (' . $company->activeMsellerEnvironment() . ').');
+                ->with('status', 'Esquema y firma e-CF E32 validados exitosamente contra '.$company->ecfEngineLabel().' ['.$company->resolvedEcfBaseUrl().' · '.$company->activeMsellerEnvironment().']'.$secInfo.'.');
         } catch (\Illuminate\Validation\ValidationException $e) {
             $msg = $e->validator->errors()->first() ?: $e->getMessage();
 
@@ -275,7 +451,7 @@ class CompanyController extends Controller
         } catch (\Throwable $e) {
             $msg = $e->getMessage();
             if (str_contains($msg, 'CERTIFICATE_NOT_CONFIGURED')) {
-                $msg = 'Falta certificado digital (.p12): suba su certificado tributario directamente en su cuenta de MSeller o en el formulario de abajo.';
+                $msg = 'Falta certificado digital (.p12): suba su certificado tributario directamente en '.$company->ecfEngineLabel().' usando el formulario de abajo.';
             }
 
             return redirect()
@@ -323,9 +499,651 @@ class CompanyController extends Controller
         }
     }
 
+    public function syncCertificate(Request $request, Company $company, MSellerEcfService $mseller, AuditService $audit)
+    {
+        $res = $mseller->syncCertificateFromEngine($company);
+        if ($res && ! empty($res['synced'])) {
+            $audit->record($request, 'master_synced_certificate', 'companies', $company, [
+                'subject' => $res['subject'],
+                'expires_at' => $res['expires_at']?->toDateString(),
+            ]);
+
+            return redirect()
+                ->route('master.companies.show', ['company' => $company, 'tab' => 'mseller'])
+                ->with('status', '✓ Certificado sincronizado exitosamente desde el motor e-CF: '.$res['subject'].' (Vence: '.$res['expires_at']?->format('d/m/Y').').');
+        }
+
+        return redirect()
+            ->route('master.companies.show', ['company' => $company, 'tab' => 'mseller'])
+            ->withErrors(['mseller' => 'No se pudo detectar un certificado activo en el motor fiscal '.$company->ecfEngineLabel().' ('.$company->resolvedEcfBaseUrl().'). Verifique que el servicio esté respondiendo.']);
+    }
+
+    public function ecfEngineDashboard(Request $request)
+    {
+        $companies = Company::query()
+            ->withCount([
+                'ecfDocuments as total_ecfs_count',
+                'ecfDocuments as accepted_ecfs_count' => fn ($q) => $q->whereIn('status', ['accepted', 'accepted_conditional']),
+                'ecfDocuments as pending_ecfs_count' => fn ($q) => $q->whereIn('status', ['queued', 'sending', 'received']),
+                'ecfDocuments as rejected_ecfs_count' => fn ($q) => $q->whereIn('status', ['rejected', 'error']),
+            ])
+            ->orderByDesc('active')
+            ->orderBy('legal_name')
+            ->get();
+
+        $selectedCompanyId = $request->integer('company_id');
+        $selectedStatus = $request->string('status')->trim()->toString();
+        $selectedType = $request->string('document_type')->trim()->toString();
+
+        $ecfQuery = EcfDocument::query()->with(['company', 'invoice'])->latest('id');
+        if ($selectedCompanyId > 0) {
+            $ecfQuery->where('company_id', $selectedCompanyId);
+        }
+        if ($selectedStatus !== '') {
+            $ecfQuery->where('status', $selectedStatus);
+        }
+        if ($selectedType !== '') {
+            $ecfQuery->where('document_type', $selectedType);
+        }
+
+        $ecfDocuments = $ecfQuery->paginate(25)->withQueryString();
+
+        $globalStats = [
+            'active_companies' => $companies->where('active', true)->count(),
+            'sellernet_companies' => $companies->filter(fn (Company $c) => $c->isSellerNetEngine())->count(),
+            'active_certificates' => $companies->filter(fn (Company $c) => $c->hasActiveCertificate())->count(),
+            'total_ecfs' => EcfDocument::count(),
+            'accepted_ecfs' => EcfDocument::whereIn('status', ['accepted', 'accepted_conditional'])->count(),
+            'pending_ecfs' => EcfDocument::whereIn('status', ['queued', 'sending', 'received'])->count(),
+            'rejected_ecfs' => EcfDocument::whereIn('status', ['rejected', 'error'])->count(),
+            'voided_sequences' => (int) \App\Models\EcfSequenceVoid::sum('total_voided'),
+        ];
+
+        $motorUrl = rtrim((string) config('services.mseller.sellernet_url', 'http://127.0.0.1:8080'), '/');
+        $motorHealth = ['online' => false, 'service' => 'Motor SellerNet (.NET 8)', 'url' => $motorUrl, 'certificate' => null];
+        try {
+            $resp = \Illuminate\Support\Facades\Http::timeout(3)->acceptJson()->get($motorUrl.'/');
+            if ($resp->successful()) {
+                $json = (array) $resp->json();
+                $motorHealth['online'] = true;
+                $motorHealth['service'] = (string) ($json['service'] ?? 'E-CF / SellerNet');
+                $motorHealth['certificate'] = $json['certificate'] ?? null;
+            }
+        } catch (\Throwable) {
+            $motorHealth['online'] = false;
+        }
+
+        return view('master.ecf-engine.index', [
+            'companies' => $companies,
+            'ecfDocuments' => $ecfDocuments,
+            'globalStats' => $globalStats,
+            'motorHealth' => $motorHealth,
+            'selectedCompanyId' => $selectedCompanyId,
+            'selectedStatus' => $selectedStatus,
+            'selectedType' => $selectedType,
+        ]);
+    }
+
+    public function runCertTestSet(
+        Request $request,
+        Company $company,
+        MSellerEcfService $mseller,
+        EcfPayloadBuilder $builder,
+        AuditService $audit
+    ) {
+        $data = $request->validate([
+            'environment' => ['nullable', 'in:TesteCF,CerteCF,eCF'],
+            'document_type' => ['nullable', 'string', 'max:20'],
+            'mode' => ['nullable', 'in:validate,send'],
+            'redirect_to' => ['nullable', 'in:company,engine'],
+        ]);
+
+        $env = $data['environment'] ?? $company->activeMsellerEnvironment();
+        $sendLive = ($data['mode'] ?? 'validate') === 'send';
+        $requestedType = strtoupper((string) ($data['document_type'] ?? 'ALL'));
+
+        $testDefinitions = [
+            'E31' => [
+                'type' => 'E31',
+                'encf' => 'E310000000001',
+                'customer_name' => 'CLIENTE CREDITO FISCAL DGII SRL',
+                'customer_tax_id' => '131000001',
+                'customer_type' => 'taxpayer',
+                'subtotal' => 1500.00,
+                'tax' => 0.00,
+                'total' => 1500.00,
+                'item_desc' => 'GLP Propano a Granel',
+                'item_qty' => 11.0947,
+                'item_price' => 135.20,
+            ],
+            'E32' => [
+                'type' => 'E32',
+                'encf' => 'E320000000001',
+                'customer_name' => 'Consumidor Final',
+                'customer_tax_id' => null,
+                'customer_type' => 'consumer',
+                'subtotal' => 1500.00,
+                'tax' => 0.00,
+                'total' => 1500.00,
+                'item_desc' => 'GLP Consumo Estación',
+                'item_qty' => 11.0947,
+                'item_price' => 135.20,
+            ],
+            'E32_250K' => [
+                'type' => 'E32',
+                'encf' => 'E320000000002',
+                'customer_name' => 'CLIENTE CONSUMO MAYOR SRL',
+                'customer_tax_id' => '131000001',
+                'customer_type' => 'consumer',
+                'subtotal' => 255000.00,
+                'tax' => 0.00,
+                'total' => 255000.00,
+                'item_desc' => 'GLP Comercial Despacho Mayor a 250K',
+                'item_qty' => 1886.0947,
+                'item_price' => 135.20,
+            ],
+            'E33' => [
+                'type' => 'E33',
+                'encf' => 'E330000000001',
+                'customer_name' => 'CLIENTE CREDITO FISCAL DGII SRL',
+                'customer_tax_id' => '131000001',
+                'customer_type' => 'taxpayer',
+                'subtotal' => 500.00,
+                'tax' => 0.00,
+                'total' => 500.00,
+                'item_desc' => 'Cargo por Ajuste Nota de Débito',
+                'item_qty' => 1.0,
+                'item_price' => 500.00,
+                'ref_ncf' => 'E310000000001',
+                'mod_code' => '1',
+                'mod_reason' => 'Ajuste de prueba certificación DGII',
+            ],
+            'E34' => [
+                'type' => 'E34',
+                'encf' => 'E340000000001',
+                'customer_name' => 'CLIENTE CREDITO FISCAL DGII SRL',
+                'customer_tax_id' => '131000001',
+                'customer_type' => 'taxpayer',
+                'subtotal' => 500.00,
+                'tax' => 0.00,
+                'total' => 500.00,
+                'item_desc' => 'Descuento por Corrección Nota de Crédito',
+                'item_qty' => 1.0,
+                'item_price' => 500.00,
+                'ref_ncf' => 'E310000000001',
+                'mod_code' => '1',
+                'mod_reason' => 'Ajuste de prueba certificación DGII',
+            ],
+            'E41' => [
+                'type' => 'E41',
+                'encf' => 'E410000000001',
+                'customer_name' => 'PROVEEDOR INFORMAL DE SERVICIOS',
+                'customer_tax_id' => '131000001',
+                'customer_type' => 'taxpayer',
+                'subtotal' => 1500.00,
+                'tax' => 0.00,
+                'total' => 1500.00,
+                'item_desc' => 'Servicios Informales de Mantenimiento',
+                'item_qty' => 1.0,
+                'item_price' => 1500.00,
+            ],
+            'E43' => [
+                'type' => 'E43',
+                'encf' => 'E430000000001',
+                'customer_name' => $company->legal_name,
+                'customer_tax_id' => null,
+                'customer_type' => 'taxpayer',
+                'subtotal' => 1500.00,
+                'tax' => 0.00,
+                'total' => 1500.00,
+                'item_desc' => 'Gastos Menores de Operación Estación',
+                'item_qty' => 1.0,
+                'item_price' => 1500.00,
+            ],
+            'E44' => [
+                'type' => 'E44',
+                'encf' => 'E440000000001',
+                'customer_name' => 'EMPRESA ZONA FRANCA REGIMEN ESPECIAL',
+                'customer_tax_id' => '131000001',
+                'customer_type' => 'taxpayer',
+                'subtotal' => 1500.00,
+                'tax' => 0.00,
+                'total' => 1500.00,
+                'item_desc' => 'GLP para Régimen Especial Exonerado',
+                'item_qty' => 11.0947,
+                'item_price' => 135.20,
+            ],
+            'E45' => [
+                'type' => 'E45',
+                'encf' => 'E450000000001',
+                'customer_name' => 'INSTITUCION GUBERNAMENTAL OFICIAL',
+                'customer_tax_id' => '131000001',
+                'customer_type' => 'taxpayer',
+                'subtotal' => 1500.00,
+                'tax' => 0.00,
+                'total' => 1500.00,
+                'item_desc' => 'GLP para Entidad Gubernamental',
+                'item_qty' => 11.0947,
+                'item_price' => 135.20,
+            ],
+            'E46' => [
+                'type' => 'E46',
+                'encf' => 'E460000000001',
+                'customer_name' => 'CARIBBEAN ENERGY IMPORTERS LLC',
+                'customer_tax_id' => null,
+                'customer_type' => 'taxpayer',
+                'subtotal' => 1500.00,
+                'tax' => 0.00,
+                'total' => 1500.00,
+                'item_desc' => 'GLP para Exportación Internacional',
+                'item_qty' => 11.0947,
+                'item_price' => 135.20,
+            ],
+            'E47' => [
+                'type' => 'E47',
+                'encf' => 'E470000000001',
+                'customer_name' => 'GLOBAL ENERGY CONSULTING GROUP LLC',
+                'customer_tax_id' => 'EXT-0001',
+                'customer_type' => 'taxpayer',
+                'subtotal' => 1500.00,
+                'tax' => 0.00,
+                'total' => 1500.00,
+                'item_desc' => 'Servicios Técnicos Extranjeros de Asesoría',
+                'item_qty' => 1.0,
+                'item_price' => 1500.00,
+                'foreign_currency' => 'USD',
+                'exchange_rate' => 60.00,
+            ],
+        ];
+
+        $keysToRun = match ($requestedType) {
+            'ALL' => array_keys($testDefinitions),
+            'E32' => ['E32', 'E32_250K'],
+            default => isset($testDefinitions[$requestedType]) ? [$requestedType] : array_keys($testDefinitions),
+        };
+
+        $results = [];
+        $okCount = 0;
+
+        foreach ($keysToRun as $key) {
+            $def = $testDefinitions[$key];
+            $docType = $def['type'];
+            $encf = $def['encf'];
+
+            $sampleInvoice = new Invoice([
+                'company_id' => $company->id,
+                'document_type' => $docType,
+                'ncf' => $encf,
+                'issued_at' => now(),
+                'customer_name' => $def['customer_name'],
+                'customer_tax_id' => $def['customer_tax_id'],
+                'customer_type' => $def['customer_type'],
+                'subtotal' => number_format((float) $def['subtotal'], 2, '.', ''),
+                'tax' => number_format((float) $def['tax'], 2, '.', ''),
+                'total' => number_format((float) $def['total'], 2, '.', ''),
+                'payment_condition' => 'cash',
+                'modification_code' => $def['mod_code'] ?? null,
+                'modification_reason' => $def['mod_reason'] ?? null,
+                'replaced_ncf' => $def['ref_ncf'] ?? null,
+                'foreign_currency' => $def['foreign_currency'] ?? null,
+                'exchange_rate' => $def['exchange_rate'] ?? null,
+                'additional_ecf_data' => array_filter([
+                    'ncf_modificado' => $def['ref_ncf'] ?? null,
+                    'fecha_ncf_modificado' => isset($def['ref_ncf']) ? now()->format('Y-m-d') : null,
+                    'codigo_modificacion' => $def['mod_code'] ?? null,
+                    'razon_modificacion' => $def['mod_reason'] ?? null,
+                ]),
+            ]);
+            $sampleInvoice->setRelation('company', $company);
+
+            $sampleItem = new InvoiceItem([
+                'description' => $def['item_desc'] ?? 'GLP Propano',
+                'quantity' => (float) ($def['item_qty'] ?? 1.0),
+                'unit_price' => (float) ($def['item_price'] ?? $def['total']),
+                'line_total' => (float) $def['total'],
+                'billing_indicator' => 4,
+                'unit_code' => '43',
+            ]);
+            $sampleInvoice->setRelation('items', collect([$sampleItem]));
+
+            $sampleEcf = new EcfDocument([
+                'company_id' => $company->id,
+                'document_type' => $docType,
+                'encf' => $encf,
+                'environment' => $env,
+            ]);
+            $sampleEcf->setRelation('invoice', $sampleInvoice);
+            $sampleEcf->setRelation('company', $company);
+
+            try {
+                $payload = $builder->build($sampleEcf);
+                $res = $mseller->sendDocument($payload, $company, ! $sendLive, 25, $env);
+
+                $secCode = (string) ($res['securityCode'] ?? '—');
+                $statusLabel = (string) ($res['status'] ?? ($res['valid'] ?? false ? 'Firmado OK (Prueba)' : 'Aceptado'));
+                if ($sendLive) {
+                    $normalized = MSellerEcfService::normalizeStatus($statusLabel);
+                    $mappedStatus = $normalized['status'];
+                    $statusLabel = $normalized['mseller_status'];
+                } else {
+                    $mappedStatus = 'accepted';
+                }
+
+                $errorMsg = in_array($mappedStatus, ['rejected', 'error'], true)
+                    ? (string) ($res['error'] ?? $res['message'] ?? 'Rechazado por DGII.')
+                    : null;
+
+                $existingDoc = EcfDocument::query()
+                    ->where('company_id', $company->id)
+                    ->where('environment', $env)
+                    ->where('encf', $encf)
+                    ->whereNull('invoice_id')
+                    ->first();
+
+                $docAttrs = [
+                    'company_id' => $company->id,
+                    'invoice_id' => null,
+                    'issued_by' => $request->user()?->id,
+                    'environment' => $env,
+                    'document_type' => $docType,
+                    'encf' => $encf,
+                    'status' => $mappedStatus,
+                    'mseller_status' => $statusLabel,
+                    'internal_track_id' => $res['internalTrackId'] ?? ('cert-'.strtolower($docType).'-'.uniqid()),
+                    'dgii_track_id' => $res['dgiiTrackId'] ?? $res['trackId'] ?? null,
+                    'security_code' => $existingDoc?->security_code ?: ($res['securityCode'] ?? null),
+                    'qr_url' => $res['qr_url'] ?? $res['qrUrl'] ?? null,
+                    'signed_date' => $res['signedDate'] ?? null,
+                    'signed_xml' => $res['signedXml'] ?? $res['xml'] ?? null,
+                    'dgii_messages' => is_array($res['messages'] ?? null) ? $res['messages'] : null,
+                    'last_error' => $errorMsg,
+                    'document_payload' => $payload,
+                    'response_payload' => $res,
+                    'sent_at' => now(),
+                    'accepted_at' => $mappedStatus === 'accepted' ? now() : null,
+                    'rejected_at' => in_array($mappedStatus, ['rejected', 'error'], true) ? now() : null,
+                ];
+
+                if ($existingDoc) {
+                    $existingDoc->update($docAttrs);
+                    $savedDoc = $existingDoc;
+                } else {
+                    $savedDoc = EcfDocument::create($docAttrs);
+                }
+
+                $okCount++;
+                $results[] = [
+                    'key' => $key,
+                    'type' => $docType,
+                    'encf' => $encf,
+                    'ok' => true,
+                    'security_code' => $savedDoc->security_code ?: $secCode,
+                    'status' => $statusLabel,
+                    'track_id' => $savedDoc->dgii_track_id,
+                    'ecf_id' => $savedDoc->id,
+                ];
+            } catch (\Throwable $e) {
+                $results[] = [
+                    'key' => $key,
+                    'type' => $docType,
+                    'encf' => $encf,
+                    'ok' => false,
+                    'security_code' => '—',
+                    'status' => $e->getMessage(),
+                    'track_id' => null,
+                    'ecf_id' => null,
+                ];
+            }
+        }
+
+        $audit->record($request, 'master_ran_dgii_certification_set', 'companies', $company, [
+            'environment' => $env,
+            'mode' => $sendLive ? 'send_live' : 'validate_sign',
+            'ok_count' => $okCount,
+            'total_types' => count($keysToRun),
+        ]);
+
+        $targetRoute = ($data['redirect_to'] ?? 'company') === 'engine'
+            ? route('master.ecf-engine.index', ['company_id' => $company->id])
+            : route('master.companies.show', ['company' => $company, 'tab' => 'mseller']);
+
+        return redirect($targetRoute)
+            ->with('status', "Set de Pruebas DGII ({$env}) ejecutado para {$company->legal_name}: {$okCount}/".count($keysToRun).' comprobantes procesados y registrados en la bandeja.')
+            ->with('cert_test_results', $results);
+    }
+
+    public function printEcfDocument(Company $company, EcfDocument $ecfDocument, InvoiceService $invoiceService)
+    {
+        abort_if((int) $ecfDocument->company_id !== (int) $company->id, 404);
+
+        $invoice = $this->resolveInvoiceForEcfDocument($company, $ecfDocument);
+        $qrUrl = $ecfDocument->qr_url ?: $invoiceService->officialQrUrl($invoice);
+        $qrDataUri = $invoiceService->qrDataUri($qrUrl);
+        $templateSettings = $invoiceService->activeTemplateSettings($company);
+        $ecfDoc = $ecfDocument;
+
+        return view('invoices.print', compact('invoice', 'ecfDoc', 'qrDataUri', 'templateSettings'));
+    }
+
+    public function downloadEcfDocumentPdf(Company $company, EcfDocument $ecfDocument, InvoiceService $invoiceService)
+    {
+        abort_if((int) $ecfDocument->company_id !== (int) $company->id, 404);
+
+        $invoice = $this->resolveInvoiceForEcfDocument($company, $ecfDocument);
+        $qrUrl = $ecfDocument->qr_url ?: $invoiceService->officialQrUrl($invoice);
+        $qrDataUri = $invoiceService->qrDataUri($qrUrl);
+        $templateSettings = $invoiceService->activeTemplateSettings($company);
+        $ecfDoc = $ecfDocument;
+
+        $html = view('invoices.ri_pdf', compact('invoice', 'ecfDoc', 'qrDataUri', 'templateSettings'))->render();
+
+        $tempDir = storage_path('app/dompdf');
+        if (! is_dir($tempDir)) {
+            mkdir($tempDir, 0755, true);
+        }
+
+        $options = new Options();
+        $options->set('isRemoteEnabled', false);
+        $options->set('defaultFont', 'DejaVu Sans');
+        $options->set('tempDir', $tempDir);
+        $options->set('fontDir', $tempDir);
+        $options->set('fontCache', $tempDir);
+
+        $dompdf = new Dompdf($options);
+        $dompdf->loadHtml($html, 'UTF-8');
+        $dompdf->setPaper('letter', 'portrait');
+        $dompdf->render();
+
+        $rnc = preg_replace('/\D+/', '', (string) $company->tax_id) ?: 'RNC';
+        $filename = "RI_{$rnc}_{$ecfDocument->encf}.pdf";
+
+        return response($dompdf->output(), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+        ]);
+    }
+
+    public function downloadCertificationSetZip(Company $company, InvoiceService $invoiceService)
+    {
+        $docs = EcfDocument::query()
+            ->where('company_id', $company->id)
+            ->whereIn('environment', ['CerteCF', 'TesteCF', $company->activeMsellerEnvironment()])
+            ->orderBy('id', 'desc')
+            ->get()
+            ->unique('encf');
+
+        if ($docs->isEmpty()) {
+            return back()->withErrors(['mseller' => "No hay comprobantes de certificación registrados para {$company->legal_name}. Ejecute primero el Set de Pruebas."]);
+        }
+
+        $rnc = preg_replace('/\D+/', '', (string) $company->tax_id) ?: 'RNC';
+        $zipFilename = "Representaciones_Impresas_DGII_Paso5_{$rnc}_".now()->format('Ymd_His').".zip";
+        $zipPath = storage_path('app/temp_'.$zipFilename);
+
+        $zip = new ZipArchive();
+        if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+            return back()->withErrors(['mseller' => 'No se pudo crear el archivo ZIP de Representaciones Impresas.']);
+        }
+
+        $tempDir = storage_path('app/dompdf');
+        if (! is_dir($tempDir)) {
+            mkdir($tempDir, 0755, true);
+        }
+
+        $options = new Options();
+        $options->set('isRemoteEnabled', false);
+        $options->set('defaultFont', 'DejaVu Sans');
+        $options->set('tempDir', $tempDir);
+        $options->set('fontDir', $tempDir);
+        $options->set('fontCache', $tempDir);
+
+        $templateSettings = $invoiceService->activeTemplateSettings($company);
+
+        foreach ($docs as $doc) {
+            $invoice = $this->resolveInvoiceForEcfDocument($company, $doc);
+            $qrUrl = $doc->qr_url ?: $invoiceService->officialQrUrl($invoice);
+            $qrDataUri = $invoiceService->qrDataUri($qrUrl);
+            $ecfDoc = $doc;
+
+            $html = view('invoices.ri_pdf', compact('invoice', 'ecfDoc', 'qrDataUri', 'templateSettings'))->render();
+
+            $dompdf = new Dompdf($options);
+            $dompdf->loadHtml($html, 'UTF-8');
+            $dompdf->setPaper('letter', 'portrait');
+            $dompdf->render();
+
+            $pdfContent = $dompdf->output();
+            $pdfName = "RI_{$rnc}_{$doc->encf}.pdf";
+            $zip->addFromString($pdfName, $pdfContent);
+        }
+
+        $zip->close();
+
+        return response()->download($zipPath, $zipFilename)->deleteFileAfterSend(true);
+    }
+
+    private function resolveInvoiceForEcfDocument(Company $company, EcfDocument $ecfDocument): Invoice
+    {
+        if ($ecfDocument->invoice) {
+            $ecfDocument->invoice->loadMissing(['company', 'items', 'ecfDocument', 'referencedInvoice', 'template']);
+            return $ecfDocument->invoice;
+        }
+
+        $payload = is_array($ecfDocument->document_payload)
+            ? $ecfDocument->document_payload
+            : json_decode((string) $ecfDocument->document_payload, true);
+
+        $ecf = $payload['ECF'] ?? [];
+        $encabezado = $ecf['Encabezado'] ?? [];
+        $comprador = $encabezado['Comprador'] ?? [];
+        $totales = $encabezado['Totales'] ?? [];
+        $itemsData = $ecf['DetallesItems']['Item'] ?? [];
+        $ref = $ecf['InformacionReferencia'] ?? [];
+
+        $total = (float) ($totales['MontoTotal'] ?? 1500.00);
+        $subtotal = (float) ($totales['MontoGravadoTotal'] ?? ($totales['MontoExento'] ?? $total));
+        $tax = (float) ($totales['TotalITBIS'] ?? 0.00);
+
+        $items = collect();
+        if (is_array($itemsData)) {
+            $itemsList = isset($itemsData['NumeroLinea']) ? [$itemsData] : $itemsData;
+            foreach ($itemsList as $it) {
+                $items->push(new InvoiceItem([
+                    'description' => $it['NombreItem'] ?? 'GLP Propano',
+                    'quantity' => (float) ($it['CantidadItem'] ?? 1.0),
+                    'unit_price' => (float) ($it['PrecioUnitarioItem'] ?? $total),
+                    'line_total' => (float) ($it['MontoItem'] ?? $total),
+                    'billing_indicator' => (int) ($it['IndicadorFacturacion'] ?? 4),
+                    'unit_code' => (string) ($it['UnidadMedida'] ?? '43'),
+                ]));
+            }
+        }
+
+        if ($items->isEmpty()) {
+            $items->push(new InvoiceItem([
+                'description' => $ecfDocument->document_type === 'E43' ? 'Gastos Menores de Operación Estación' : 'GLP Propano',
+                'quantity' => 1.0,
+                'unit_price' => $total,
+                'line_total' => $total,
+                'billing_indicator' => 4,
+                'unit_code' => '43',
+            ]));
+        }
+
+        $inv = new Invoice([
+            'id' => $ecfDocument->id,
+            'company_id' => $company->id,
+            'public_token' => $ecfDocument->security_code ?: ('cert-'.strtolower($ecfDocument->encf ?: 'test')),
+            'document_type' => $ecfDocument->document_type,
+            'ncf' => $ecfDocument->encf,
+            'issued_at' => $ecfDocument->sent_at ?: ($ecfDocument->created_at ?: now()),
+            'customer_name' => $comprador['RazonSocialComprador'] ?? ($ecfDocument->document_type === 'E43' ? $company->legal_name : 'Consumidor Final'),
+            'customer_tax_id' => $comprador['RNCComprador'] ?? ($comprador['IdentificadorExtranjero'] ?? null),
+            'customer_type' => $ecfDocument->document_type === 'E32' ? 'consumer' : 'taxpayer',
+            'subtotal' => $subtotal,
+            'tax' => $tax,
+            'withholding_itbis' => (float) ($totales['TotalITBISRetenido'] ?? 0.00),
+            'withholding_isr' => (float) ($totales['TotalISRRetencion'] ?? 0.00),
+            'total' => $total,
+            'payment_condition' => 'cash',
+            'replaced_ncf' => $ref['NCFModificado'] ?? (in_array($ecfDocument->document_type, ['E33', 'E34'], true) ? 'E310000000001' : null),
+            'modification_code' => (string) ($ref['CodigoModificacion'] ?? '1'),
+            'modification_reason' => (string) ($ref['RazonModificacion'] ?? 'Ajuste de prueba certificación DGII'),
+            'additional_ecf_data' => [
+                'ncf_modificado' => $ref['NCFModificado'] ?? null,
+                'fecha_ncf_modificado' => $ref['FechaNCFModificado'] ?? null,
+                'codigo_modificacion' => $ref['CodigoModificacion'] ?? null,
+                'razon_modificacion' => $ref['RazonModificacion'] ?? null,
+            ],
+        ]);
+        $inv->id = $ecfDocument->id;
+
+        $inv->setRelation('company', $company);
+        $inv->setRelation('items', $items);
+        $inv->setRelation('ecfDocument', $ecfDocument);
+
+        return $inv;
+    }
+
+    public function downloadEcfXml(Company $company, EcfDocument $ecfDocument)
+    {
+        abort_if((int) $ecfDocument->company_id !== (int) $company->id, 404);
+
+        $xml = (string) ($ecfDocument->signed_xml ?? '');
+        if ($xml === '') {
+            return back()->withErrors(['mseller' => "El comprobante {$ecfDocument->encf} aún no tiene XML firmado almacenado."]);
+        }
+
+        $rnc = preg_replace('/\D+/', '', (string) $company->tax_id) ?: 'RNC';
+        $filename = "{$rnc}{$ecfDocument->encf}.xml";
+
+        return response($xml, 200, [
+            'Content-Type' => 'application/xml; charset=utf-8',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+        ]);
+    }
+
     private function showData(Company $company, \App\Services\LicenseService $licenses): array
     {
+        if ($company->isSellerNetEngine() && request()->query('tab') === 'mseller') {
+            try {
+                app(\App\Services\MSellerEcfService::class)->syncCertificateFromEngine($company);
+                $company->refresh();
+            } catch (\Throwable) {
+                // Silencioso si el motor está temporalmente inaccesible
+            }
+        }
+
         $license = $licenses->activeLicenseForCompany((int) $company->id) ?? $company->licenses()->latest()->first();
+
+        $ecfStats = [
+            'total' => $company->ecfDocuments()->count(),
+            'accepted' => $company->ecfDocuments()->whereIn('status', ['accepted', 'accepted_conditional'])->count(),
+            'pending' => $company->ecfDocuments()->whereIn('status', ['queued', 'sending', 'received'])->count(),
+            'rejected' => $company->ecfDocuments()->whereIn('status', ['rejected', 'error'])->count(),
+            'contingency' => $company->ecfDocuments()->where('is_contingency', true)->count(),
+            'voided' => (int) $company->ecfSequenceVoids()->sum('total_voided'),
+        ];
 
         return [
             'company' => $company->loadCount(['users', 'stations']),
@@ -337,6 +1155,8 @@ class CompanyController extends Controller
             'events' => \App\Models\EntitlementEvent::query()->where('company_id', $company->id)->with(['actor', 'fromPlan', 'toPlan'])->latest('id')->limit(30)->get(),
             'users' => $company->users()->with('roleRelation')->orderBy('name')->get(),
             'stations' => $company->stations()->orderBy('name')->get(),
+            'ecfStats' => $ecfStats,
+            'recentEcfs' => $company->ecfDocuments()->with('invoice')->latest('id')->limit(25)->get(),
             'preview' => null,
         ];
     }

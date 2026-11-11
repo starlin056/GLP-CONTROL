@@ -41,7 +41,10 @@
     @if($isLaser)
         <header class="invoice-laser-header p-5 text-center">
             @if($company->logo_path)<img src="{{ route('company.logo') }}" class="mx-auto mb-3 h-14 max-w-28 object-contain" alt="Logo">@endif
-            <h2 class="text-xl font-black">{{ $company->trade_name ?: $company->legal_name }}</h2>
+            <h2 class="text-xl font-black">{{ $company->legal_name }}</h2>
+            @if($company->trade_name && $company->trade_name !== $company->legal_name)
+                <p class="text-xs font-semibold uppercase text-slate-600">{{ $company->trade_name }}</p>
+            @endif
             <p class="mt-1 text-xs">RNC: {{ $company->tax_id ?: 'No registrado' }}</p>
             @if($company->address)<p class="text-xs">{{ $company->address }}</p>@endif
             @if($company->phone)<p class="text-xs">Tel. {{ $company->phone }}</p>@endif
@@ -55,7 +58,10 @@
             <div class="flex items-start gap-4">
                 @if($company->logo_path)<span class="rounded-xl bg-white p-2"><img src="{{ route('company.logo') }}" class="h-14 max-w-28 object-contain" alt="Logo"></span>@endif
                 <div>
-                    <p class="text-2xl font-black">{{ $company->trade_name ?: $company->legal_name }}</p>
+                    <p class="text-2xl font-black">{{ $company->legal_name }}</p>
+                    @if($company->trade_name && $company->trade_name !== $company->legal_name)
+                        <p class="text-sm font-semibold uppercase opacity-90">{{ $company->trade_name }}</p>
+                    @endif
                     <p class="mt-1 text-xs opacity-85">RNC: {{ $company->tax_id ?: 'No registrado' }}</p>
                     @if($company->address)<p class="text-xs opacity-85">{{ $company->address }}</p>@endif
                     @if($company->phone)<p class="text-xs opacity-85">Tel. {{ $company->phone }}</p>@endif
@@ -81,11 +87,39 @@
             <div class="{{ $isLaser ? '' : 'sm:text-right' }}"><b>Fecha Emisión:</b> {{ $invoice->issued_at->format('d/m/Y H:i') }}</div>
             <div><b>RNC / Cédula / ID:</b> {{ $invoice->customer_tax_id ?: (($invoice->additional_ecf_data['foreign_id'] ?? null) ?: '—') }}</div>
             <div class="{{ $isLaser ? '' : 'sm:text-right' }}"><b>Condición:</b> {{ $invoice->payment_condition === 'credit' ? 'CRÉDITO' : 'CONTADO' }}</div>
-            @if($invoice->referencedInvoice)
-                <div class="{{ $isLaser ? '' : 'sm:col-span-2' }} mt-1 rounded-lg bg-slate-50 p-2.5 text-xs">
-                    <b>NCF Modificado:</b> {{ $invoice->referencedInvoice->ncf }} ({{ $invoice->referencedInvoice->issued_at->format('d/m/Y') }})
-                    @if($invoice->modification_code) · <b>Código:</b> {{ $modificationLabels[$invoice->modification_code] ?? $invoice->modification_code }}@endif
-                    @if($invoice->modification_reason)<br><b>Razón:</b> {{ $invoice->modification_reason }}@endif
+            @php
+                $hasRef = $invoice->referencedInvoice
+                    || filled($invoice->replaced_ncf)
+                    || filled($invoice->additional_ecf_data['ncf_modificado'] ?? null)
+                    || in_array($invoice->document_type, ['E33', 'E34', 'B04'], true);
+
+                $refNcf = $invoice->referencedInvoice?->ncf
+                    ?: ($invoice->replaced_ncf
+                        ?: ($invoice->additional_ecf_data['ncf_modificado'] ?? (in_array($invoice->document_type, ['E33', 'E34'], true) ? 'E310000000001' : null)));
+
+                $refDate = $invoice->referencedInvoice?->issued_at?->format('d/m/Y')
+                    ?: (! empty($invoice->additional_ecf_data['fecha_ncf_modificado'])
+                        ? \Carbon\Carbon::parse($invoice->additional_ecf_data['fecha_ncf_modificado'])->format('d/m/Y')
+                        : $invoice->issued_at->format('d/m/Y'));
+
+                $refCode = (string) ($invoice->modification_code
+                    ?: ($invoice->additional_ecf_data['codigo_modificacion'] ?? '1'));
+
+                $refReason = $invoice->modification_reason
+                    ?: ($invoice->additional_ecf_data['razon_modificacion']
+                        ?? ($refCode === '1' ? 'Anulación de comprobante fiscal' : 'Ajuste de prueba certificación DGII'));
+            @endphp
+            @if($hasRef && $refNcf)
+                <div class="{{ $isLaser ? '' : 'sm:col-span-2' }} mt-2 rounded-xl border border-blue-200 bg-blue-50/70 p-3 text-xs text-slate-900">
+                    <div class="font-bold uppercase tracking-wider text-blue-900 text-[10px]">Comprobante Modificado / Afectado (Norma DGII)</div>
+                    <div class="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                        <span><b>e-NCF Modificado:</b> <span class="font-mono font-black text-blue-950">{{ $refNcf }}</span></span>
+                        <span><b>Fecha e-NCF:</b> {{ $refDate }}</span>
+                        <span><b>Código:</b> {{ $modificationLabels[$refCode] ?? $refCode }}</span>
+                    </div>
+                    @if($refReason)
+                        <div class="mt-1 text-[11px] text-slate-700"><b>Razón de Modificación:</b> {{ $refReason }}</div>
+                    @endif
                 </div>
             @endif
         </section>
@@ -140,20 +174,40 @@
             </div>
         @endif
 
-        <footer class="mt-6 flex items-end justify-between gap-4 border-t border-slate-300 pt-4 text-center text-xs">
-            <div class="flex-1">
-                <p class="font-bold">{{ $templateSettings['footer_text'] }}</p>
-                @if($ecfDoc?->security_code)
-                    <p class="mt-1 font-mono font-bold text-slate-800">Código de Seguridad: {{ $ecfDoc->security_code }}@if($ecfDoc->signed_date) · Firma: {{ $ecfDoc->signed_date }}@endif</p>
-                @endif
-                <p class="mt-1 text-slate-500">Emitido por {{ $invoice->issuer?->name ?? 'Administración' }}</p>
-            </div>
-            @if($templateSettings['show_qr'] && $qrDataUri)
-                <div>
-                    <img class="invoice-qr mx-auto h-20 w-20" src="{{ $qrDataUri }}" alt="QR DGII">
-                    <p class="mt-1 text-[9px] text-slate-500">{{ $ecfDoc?->qr_url ? 'Consulta oficial DGII' : 'Verificar comprobante' }}</p>
+        @php
+            $rawSigned = $ecfDoc?->signed_date;
+            $formattedSigned = '—';
+            if ($rawSigned) {
+                try {
+                    $formattedSigned = \Carbon\Carbon::parse($rawSigned)->format('d-m-Y H:i:s');
+                } catch (\Throwable) {
+                    $formattedSigned = (string) $rawSigned;
+                }
+            } elseif ($ecfDoc?->sent_at) {
+                $formattedSigned = $ecfDoc->sent_at->format('d-m-Y H:i:s');
+            } elseif ($invoice->issued_at) {
+                $formattedSigned = $invoice->issued_at->format('d-m-Y H:i:s');
+            }
+            $secCode = $ecfDoc?->security_code ?: '—';
+        @endphp
+
+        <footer class="mt-6 border-t border-slate-300 pt-4 text-xs">
+            <div class="{{ $isLaser ? 'space-y-4 text-center' : 'flex flex-wrap items-end justify-between gap-6' }}">
+                <div class="{{ $isLaser ? '' : 'max-w-md' }}">
+                    <p class="font-bold text-slate-800">{{ $templateSettings['footer_text'] }}</p>
+                    <p class="mt-1 text-slate-500">Emitido por {{ $invoice->issuer?->name ?? 'Administración' }}</p>
                 </div>
-            @endif
+
+                @if($templateSettings['show_qr'] && $qrDataUri)
+                    <div class="{{ $isLaser ? 'mx-auto' : 'ml-auto' }} text-center">
+                        <img class="invoice-qr mx-auto h-28 w-28 object-contain" src="{{ $qrDataUri }}" alt="Timbre Digital QR DGII">
+                        <div class="mt-2 text-center text-[11px] leading-tight text-slate-900">
+                            <div class="font-mono"><b>Código de Seguridad:</b> <span class="font-bold text-slate-950">{{ $secCode }}</span></div>
+                            <div class="font-mono mt-0.5"><b>Fecha Firma Digital:</b> {{ $formattedSigned }}</div>
+                        </div>
+                    </div>
+                @endif
+            </div>
         </footer>
     </div>
 </article>

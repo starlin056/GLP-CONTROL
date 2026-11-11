@@ -101,6 +101,7 @@ Route::middleware('auth')->group(function () {
 
             Route::prefix('master')->name('master.')->middleware(['master', 'mfa.verified'])->group(function () {
                 Route::get('/', MasterDashboardController::class)->name('dashboard');
+                Route::get('/ecf-engine', [MasterCompanyController::class, 'ecfEngineDashboard'])->name('ecf-engine.index');
                 Route::get('/companies', [MasterCompanyController::class, 'index'])->name('companies.index');
                 Route::post('/companies', [MasterCompanyController::class, 'store'])->middleware('throttle:critical')->name('companies.store');
                 Route::get('/companies/{company}', [MasterCompanyController::class, 'show'])->name('companies.show');
@@ -109,9 +110,16 @@ Route::middleware('auth')->group(function () {
                 Route::post('/companies/{company}/modules', [MasterCompanyController::class, 'overrideModule'])->middleware('throttle:critical')->name('companies.modules.override');
                 Route::patch('/companies/{company}/toggle', [MasterCompanyController::class, 'toggle'])->middleware('throttle:critical')->name('companies.toggle');
                 Route::put('/companies/{company}/mseller', [MasterCompanyController::class, 'updateMseller'])->middleware('throttle:critical')->name('companies.mseller.update');
+                Route::post('/companies/{company}/mseller/quick-sellernet', [MasterCompanyController::class, 'quickSetupSellerNet'])->middleware('throttle:critical')->name('companies.mseller.quick-sellernet');
+                Route::post('/companies/{company}/mseller/cert-set', [MasterCompanyController::class, 'runCertTestSet'])->middleware('throttle:critical')->name('companies.mseller.cert-set');
+                Route::get('/companies/{company}/ecf/{ecfDocument}/xml', [MasterCompanyController::class, 'downloadEcfXml'])->name('companies.ecf.xml');
+                Route::get('/companies/{company}/ecf/{ecfDocument}/print', [MasterCompanyController::class, 'printEcfDocument'])->name('companies.ecf.print');
+                Route::get('/companies/{company}/ecf/{ecfDocument}/pdf', [MasterCompanyController::class, 'downloadEcfDocumentPdf'])->name('companies.ecf.pdf');
+                Route::get('/companies/{company}/ecf/certification-ri-zip', [MasterCompanyController::class, 'downloadCertificationSetZip'])->name('companies.ecf.ri-zip');
                 Route::post('/companies/{company}/mseller/test', [MasterCompanyController::class, 'testMseller'])->middleware('throttle:critical')->name('companies.mseller.test');
                 Route::post('/companies/{company}/mseller/test-invoice', [MasterCompanyController::class, 'testInvoice'])->middleware('throttle:critical')->name('companies.mseller.test-invoice');
                 Route::post('/companies/{company}/mseller/certificate', [MasterCompanyController::class, 'uploadCertificate'])->middleware('throttle:critical')->name('companies.mseller.certificate.upload');
+                Route::post('/companies/{company}/mseller/certificate-sync', [MasterCompanyController::class, 'syncCertificate'])->middleware('throttle:critical')->name('companies.mseller.certificate.sync');
                 Route::get('/licenses', [MasterLicenseController::class, 'index'])->name('licenses.index');
                 Route::post('/licenses', [MasterLicenseController::class, 'store'])->middleware('throttle:critical')->name('licenses.store');
                 Route::put('/licenses/{license}', [MasterLicenseController::class, 'update'])->middleware('throttle:critical')->name('licenses.update');

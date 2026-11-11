@@ -237,6 +237,46 @@ class CompanyRncAndCertificateTest extends TestCase
         $this->assertStringContainsString('SUBACCOUNT FISCAL SRL', (string) $company->ecf_certificate_subject);
     }
 
+    public function test_master_can_sync_certificate_from_ecf_engine(): void
+    {
+        $masterUser = User::factory()->create([
+            'role' => 'master',
+            'is_master' => true,
+            'active' => true,
+            'must_change_password' => false,
+        ]);
+        $company = Company::create([
+            'legal_name' => 'EMPRESA SYNC TEST SRL',
+            'tax_id' => '131090257',
+            'active' => true,
+            'ecf_engine_mode' => 'sellernet',
+            'ecf_custom_base_url' => 'https://mock-engine.local',
+        ]);
+
+        Http::fake([
+            'https://mock-engine.local/*' => Http::response([
+                'ok' => true,
+                'certificateConfigured' => true,
+                'certificate' => [
+                    'subject' => 'CN=AFRO ALFREDO PEGUERO MOTA, O=PEGUERO GAS SRL',
+                    'expiresAt' => '2028-10-30',
+                    'thumbprint' => 'abc123thumbprint',
+                ],
+            ], 200),
+        ]);
+
+        $response = $this->actingAs($masterUser)
+            ->post(route('master.companies.mseller.certificate.sync', $company));
+
+        $response->assertRedirect(route('master.companies.show', [$company, 'tab' => 'mseller']));
+        $response->assertSessionHas('status');
+
+        $company->refresh();
+        $this->assertTrue($company->hasActiveCertificate());
+        $this->assertEquals('CN=AFRO ALFREDO PEGUERO MOTA, O=PEGUERO GAS SRL', $company->ecf_certificate_subject);
+        $this->assertEquals('2028-10-30 00:00:00', $company->ecf_certificate_expires_at?->toDateTimeString());
+    }
+
     public function test_company_index_view_renders_clean_onboarding_and_no_raw_urls(): void
     {
         $user = $this->createOwnerUser();

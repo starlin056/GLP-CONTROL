@@ -91,20 +91,26 @@ class SendEcfDocument implements ShouldQueue
             $rawStatus = (string) ($response['status'] ?? $response['estado'] ?? 'En Cola');
             $mapped = MSellerEcfService::normalizeStatus($rawStatus);
 
+            $isRejected = in_array($mapped['status'], ['rejected', 'error'], true);
+
             $ecf->update([
                 'status' => $mapped['is_final'] ? $mapped['status'] : 'received',
                 'mseller_status' => $mapped['mseller_status'],
                 'encf' => $response['ecf'] ?? $response['eNcf'] ?? $response['encf'] ?? $ecf->encf,
                 'request_id' => $response['result']['documentId'] ?? $response['documentId'] ?? $response['id'] ?? $response['correlationId'] ?? null,
                 'internal_track_id' => $response['result']['internalTrackId'] ?? $response['internalTrackId'] ?? $response['trackId'] ?? $response['documentId'] ?? null,
+                'dgii_track_id' => $response['dgiiTrackId'] ?? $response['trackId'] ?? $ecf->dgii_track_id,
                 'security_code' => $printing['securityCode'] ?? $response['securityCode'] ?? $response['codigoSeguridad'] ?? $ecf->security_code,
                 'qr_url' => $printing['qrUrl'] ?? $response['qr_url'] ?? $response['qrUrl'] ?? $response['qr'] ?? $response['qrCode'] ?? $ecf->qr_url,
                 'signed_date' => $printing['signedDate'] ?? $response['signedDate'] ?? $response['fechaHoraFirma'] ?? $ecf->signed_date,
+                'signed_xml' => filled($response['signedXml'] ?? null) ? (string) $response['signedXml'] : $ecf->signed_xml,
+                'dgii_messages' => is_array($response['messages'] ?? $response['mensajes'] ?? null) ? ($response['messages'] ?? $response['mensajes']) : $ecf->dgii_messages,
                 'response_payload' => $response,
                 'sent_at' => now(),
                 'accepted_at' => in_array($mapped['status'], ['accepted', 'accepted_conditional'], true) ? now() : $ecf->accepted_at,
+                'rejected_at' => $isRejected ? now() : $ecf->rejected_at,
                 'is_contingency' => false,
-                'last_error' => null,
+                'last_error' => $isRejected ? (string) ($response['message'] ?? $response['error'] ?? 'Documento rechazado por DGII.') : null,
             ]);
 
             if ($ecf->invoice && $ecf->invoice->is_contingency) {

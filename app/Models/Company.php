@@ -19,6 +19,8 @@ class Company extends Model
         'mseller_api_key_ecf',
         'mseller_webhook_secret',
         'mseller_environment',
+        'ecf_engine_mode',
+        'ecf_custom_base_url',
         'mseller_enabled',
         'mseller_monthly_req_limit',
         'mseller_requests_used_month',
@@ -96,6 +98,42 @@ class Company extends Model
         return in_array($env, ['TesteCF', 'CerteCF', 'eCF'], true) ? $env : 'TesteCF';
     }
 
+    public function isSellerNetEngine(): bool
+    {
+        return ($this->ecf_engine_mode ?: 'sellernet') === 'sellernet';
+    }
+
+    public function ecfEngineLabel(): string
+    {
+        return $this->isSellerNetEngine()
+            ? 'E-CF / SellerNet'
+            : 'MSeller e-CF';
+    }
+
+    public function resolvedEcfBaseUrl(): string
+    {
+        if (! $this->isSellerNetEngine()) {
+            if (
+                filled($this->ecf_custom_base_url)
+                && ! str_contains((string) $this->ecf_custom_base_url, '127.0.0.1')
+                && ! str_contains((string) $this->ecf_custom_base_url, 'localhost')
+            ) {
+                return rtrim((string) $this->ecf_custom_base_url, '/');
+            }
+
+            return rtrim((string) config('services.mseller.base_url', 'https://ecf.api.mseller.app'), '/');
+        }
+
+        if (
+            filled($this->ecf_custom_base_url)
+            && ! str_contains((string) $this->ecf_custom_base_url, 'mseller.app')
+        ) {
+            return rtrim((string) $this->ecf_custom_base_url, '/');
+        }
+
+        return rtrim((string) config('services.sellernet.base_url', config('services.mseller.sellernet_url', 'http://127.0.0.1:8080')), '/');
+    }
+
     public function activeMsellerApiKey(?string $environment = null): ?string
     {
         $env = $environment ?: $this->activeMsellerEnvironment();
@@ -105,13 +143,37 @@ class Company extends Model
             default => $this->mseller_api_key_testecf,
         };
 
+        $sellerNetDefaultKeys = [
+            'glp_testecf_key_2026',
+            'glp_certecf_key_2026',
+            'glp_ecf_prod_key_2026',
+            'glp_prod_ecf_key_2026',
+            (string) config('services.sellernet.api_key_testecf'),
+            (string) config('services.sellernet.api_key_certecf'),
+            (string) config('services.sellernet.api_key_ecf'),
+        ];
+
+        if (! $this->isSellerNetEngine()) {
+            if (filled($tenantKey) && ! in_array((string) $tenantKey, $sellerNetDefaultKeys, true)) {
+                return (string) $tenantKey;
+            }
+
+            if (blank($this->mseller_email) || $this->mseller_email === 'ecf@glpcontrol.local') {
+                $fallback = config('services.mseller.api_key');
+
+                return filled($fallback) ? (string) $fallback : null;
+            }
+
+            return null;
+        }
+
         if (filled($tenantKey)) {
             return (string) $tenantKey;
         }
 
         // Fallback to global .env credentials only when tenant does not have isolated credentials
         if (blank($this->mseller_email)) {
-            $fallback = config('services.mseller.api_key');
+            $fallback = config('services.mseller.api_key') ?: config('services.sellernet.api_key_testecf');
 
             return filled($fallback) ? (string) $fallback : null;
         }
@@ -121,23 +183,47 @@ class Company extends Model
 
     public function resolvedMsellerEmail(): ?string
     {
+        if (! $this->isSellerNetEngine()) {
+            if (filled($this->mseller_email) && $this->mseller_email !== 'ecf@glpcontrol.local') {
+                return (string) $this->mseller_email;
+            }
+
+            $fallback = config('services.mseller.email');
+
+            return filled($fallback) ? (string) $fallback : null;
+        }
+
         if (filled($this->mseller_email)) {
             return (string) $this->mseller_email;
         }
 
-        $fallback = config('services.mseller.email');
+        $fallback = config('services.mseller.email') ?: config('services.sellernet.email');
 
         return filled($fallback) ? (string) $fallback : null;
     }
 
     public function resolvedMsellerPassword(): ?string
     {
+        if (! $this->isSellerNetEngine()) {
+            if (filled($this->mseller_password) && $this->mseller_password !== 'ChangeThisStrongPassword!2026') {
+                return (string) $this->mseller_password;
+            }
+
+            if (blank($this->mseller_email) || $this->mseller_email === 'ecf@glpcontrol.local') {
+                $fallback = config('services.mseller.password');
+
+                return filled($fallback) ? (string) $fallback : null;
+            }
+
+            return null;
+        }
+
         if (filled($this->mseller_password)) {
             return (string) $this->mseller_password;
         }
 
         if (blank($this->mseller_email)) {
-            $fallback = config('services.mseller.password');
+            $fallback = config('services.mseller.password') ?: config('services.sellernet.password');
 
             return filled($fallback) ? (string) $fallback : null;
         }

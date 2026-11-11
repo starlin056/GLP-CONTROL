@@ -97,6 +97,49 @@ class EcfDocument extends Model
         };
     }
 
+    public function diagnosticMessage(): string
+    {
+        $raw = trim((string) ($this->last_error ?? ''));
+
+        if ($raw === '' && is_array($this->dgii_messages) && $this->dgii_messages !== []) {
+            $first = $this->dgii_messages[0] ?? null;
+            if (is_array($first)) {
+                $raw = trim((string) ($first['valor'] ?? $first['mensaje'] ?? $first['message'] ?? ''));
+            } elseif (is_string($first)) {
+                $raw = trim($first);
+            }
+        }
+
+        $resp = is_array($this->response_payload) ? $this->response_payload : [];
+        if ($raw === '') {
+            $raw = trim((string) ($resp['error'] ?? $resp['message'] ?? ''));
+        }
+        if ($raw === '' && is_array($resp['messages'] ?? null) && $resp['messages'] !== []) {
+            $firstMsg = $resp['messages'][0] ?? null;
+            if (is_array($firstMsg)) {
+                $raw = trim((string) ($firstMsg['valor'] ?? $firstMsg['message'] ?? ''));
+            } elseif (is_string($firstMsg)) {
+                $raw = trim($firstMsg);
+            }
+        }
+
+        if (str_contains(mb_strtolower($raw), 'tipo de certificado no admitido')) {
+            return 'DGII: "Tipo de certificado no admitido" — Emitido con certificado .p12 de prueba local. Para transmitir en vivo a la DGII debes cargar el .p12 tributario oficial (Viafirma / Cámara Santo Domingo / DigiFirma).';
+        }
+
+        if ($raw !== '') {
+            return $raw;
+        }
+
+        return match ($this->status) {
+            'accepted' => 'XML firmado y validado correctamente con timbre QR.',
+            'accepted_conditional' => 'Aceptado con observación por la DGII.',
+            'received' => 'Transmitido a la DGII; pendiente de validación del TrackId.',
+            'rejected', 'error' => 'Rechazado en validación o recepción.',
+            default => 'En cola de procesamiento.',
+        };
+    }
+
     public function company(): BelongsTo { return $this->belongsTo(Company::class); }
     public function invoice(): BelongsTo { return $this->belongsTo(Invoice::class); }
     public function sale(): BelongsTo { return $this->belongsTo(Sale::class); }

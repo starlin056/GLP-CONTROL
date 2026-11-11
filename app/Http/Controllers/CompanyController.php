@@ -55,7 +55,7 @@ class CompanyController extends Controller
                 'Estado producción' => ucfirst((string) ($company->zarelafact_production_state ?: 'inactive')),
             ];
         } else {
-            $ecfProviderName = 'MSeller';
+            $ecfProviderName = $company->ecfEngineLabel();
             $ecfConfigured = $mseller->isConfigured($company);
             $ecfEnabled = $mseller->enabled($company);
             $ecfEnvironment = $company->activeMsellerEnvironment();
@@ -628,7 +628,7 @@ class CompanyController extends Controller
         $company = Company::findOrFail($request->user()->company_id);
 
         if (! $mseller->enabled($company) || ! $mseller->isConfigured($company)) {
-            $msg = 'Las credenciales de MSeller e-CF aún no están activas para esta empresa.';
+            $msg = 'Las credenciales de '.$company->ecfEngineLabel().' aún no están activas para esta empresa.';
             return $request->wantsJson()
                 ? response()->json(['ok' => false, 'message' => $msg], 422)
                 : back()->withErrors(['ecf' => $msg]);
@@ -672,9 +672,14 @@ class CompanyController extends Controller
 
             $audit->record($request, 'mseller_test_invoice_validated', 'company', $company, [
                 'environment' => $company->activeMsellerEnvironment(),
+                'engine' => $company->ecfEngineLabel(),
             ]);
 
-            $msg = 'Esquema e-CF E32 validado exitosamente contra MSeller (' . $company->activeMsellerEnvironment() . ').';
+            $secInfo = filled($validation['securityCode'] ?? null)
+                ? ' · Código de Seguridad: '.$validation['securityCode']
+                : '';
+
+            $msg = 'Esquema y firma e-CF E32 validados exitosamente contra '.$company->ecfEngineLabel().' ['.$company->resolvedEcfBaseUrl().' · '.$company->activeMsellerEnvironment().']'.$secInfo.'.';
             return $request->wantsJson()
                 ? response()->json(['ok' => true, 'message' => $msg, 'details' => $validation])
                 : back()->with('status', $msg);
@@ -687,7 +692,7 @@ class CompanyController extends Controller
         } catch (Throwable $e) {
             $msg = $e->getMessage();
             if (str_contains($msg, 'CERTIFICATE_NOT_CONFIGURED')) {
-                $msg = 'Falta certificado digital (.p12): suba su certificado tributario directamente en su cuenta de MSeller.';
+                $msg = 'Falta certificado digital (.p12): suba su certificado tributario directamente en '.$company->ecfEngineLabel().'.';
             }
 
             return $request->wantsJson()

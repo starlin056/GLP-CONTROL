@@ -45,6 +45,7 @@ return [
     'mseller' => [
         'environment' => env('MSELLER_ENVIRONMENT', 'TesteCF'),
         'base_url' => env('MSELLER_BASE_URL', 'https://ecf.api.mseller.app'),
+        'sellernet_url' => env('SELLERNET_BASE_URL', 'http://127.0.0.1:8080'),
         'email' => env('MSELLER_EMAIL'),
         'password' => env('MSELLER_PASSWORD'),
         'api_key' => env('MSELLER_API_KEY'),
@@ -53,6 +54,16 @@ return [
         'pos_sync_timeout' => (int) env('MSELLER_POS_SYNC_TIMEOUT', 6),
         'enabled' => filter_var(env('MSELLER_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
         'validate_before_send' => filter_var(env('MSELLER_VALIDATE_BEFORE_SEND', false), FILTER_VALIDATE_BOOLEAN),
+    ],
+
+    'sellernet' => [
+        'base_url' => env('SELLERNET_BASE_URL', 'http://127.0.0.1:8080'),
+        'email' => env('SELLERNET_EMAIL', 'ecf@glpcontrol.local'),
+        'password' => env('SELLERNET_PASSWORD', 'ChangeThisStrongPassword!2026'),
+        'api_key_testecf' => env('SELLERNET_API_KEY_TESTECF', 'glp_testecf_key_2026'),
+        'api_key_certecf' => env('SELLERNET_API_KEY_CERTECF', 'glp_certecf_key_2026'),
+        'api_key_ecf' => env('SELLERNET_API_KEY_ECF', 'glp_prod_ecf_key_2026'),
+        'webhook_secret' => env('SELLERNET_WEBHOOK_SECRET', 'whsec_local_sellernet_secret_2026'),
     ],
 
     'zarelafact' => [

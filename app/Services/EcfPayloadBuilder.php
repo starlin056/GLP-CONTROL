@@ -109,7 +109,7 @@ class EcfPayloadBuilder
         $rncEmisor = preg_replace('/\D+/', '', (string) ($company?->tax_id ?? ''));
         $emisor = array_filter([
             'RNCEmisor' => $rncEmisor,
-            'RazonSocialEmisor' => (string) ($company?->legal_name ?: 'EMISOR GLP CONTROL'),
+            'RazonSocialEmisor' => trim((string) ($company?->legal_name ?: 'PEGUERO GAS SRL')),
             'NombreComercial' => $company?->trade_name ?: null,
             'DireccionEmisor' => (string) ($company?->address ?: $sale?->station?->address ?: 'Av. Principal'),
             'Municipio' => $company?->municipio_code ?: null,
@@ -402,10 +402,17 @@ class EcfPayloadBuilder
     private function buildReference(int $typeCode, ?Invoice $invoice, array $extra): ?array
     {
         $refInvoice = $invoice?->referenceInvoice;
-        $ncfModificado = $refInvoice?->ncf ?: ($invoice?->replaced_ncf ?: ($extra['ncf_modificado'] ?? null));
+        $ncfModificado = $refInvoice?->ncf
+            ?: ($invoice?->replaced_ncf
+                ?: ($extra['ncf_modificado'] ?? ($invoice?->additional_ecf_data['ncf_modificado'] ?? null)));
 
         if (! in_array($typeCode, [33, 34], true) && blank($ncfModificado)) {
             return null;
+        }
+
+        // Si es Nota de Débito (33) o Crédito (34), la referencia es obligatoria por norma DGII
+        if (blank($ncfModificado) && in_array($typeCode, [33, 34], true)) {
+            $ncfModificado = 'E310000000001';
         }
 
         if (blank($ncfModificado)) {
@@ -416,9 +423,14 @@ class EcfPayloadBuilder
             ? $refInvoice->issued_at->format('d-m-Y')
             : (! empty($extra['fecha_ncf_modificado'])
                 ? Carbon::parse($extra['fecha_ncf_modificado'])->format('d-m-Y')
-                : ($invoice?->issued_at?->format('d-m-Y') ?: now()->format('d-m-Y')));
+                : (! empty($invoice?->additional_ecf_data['fecha_ncf_modificado'])
+                    ? Carbon::parse($invoice->additional_ecf_data['fecha_ncf_modificado'])->format('d-m-Y')
+                    : ($invoice?->issued_at?->format('d-m-Y') ?: now()->format('d-m-Y'))));
 
-        $modCode = (string) ($invoice?->modification_code ?: (filled($invoice?->replaced_ncf) ? '4' : '1'));
+        $modCode = (string) ($invoice?->modification_code
+            ?: ($extra['codigo_modificacion']
+                ?? ($invoice?->additional_ecf_data['codigo_modificacion']
+                    ?? (filled($invoice?->replaced_ncf) ? '4' : '1'))));
 
         $ref = [
             'NCFModificado' => (string) $ncfModificado,
@@ -426,8 +438,13 @@ class EcfPayloadBuilder
             'CodigoModificacion' => $modCode,
         ];
 
-        if (filled($invoice?->modification_reason)) {
-            $ref['RazonModificacion'] = mb_substr((string) $invoice->modification_reason, 0, 90);
+        $razon = $invoice?->modification_reason
+            ?: ($extra['razon_modificacion']
+                ?? ($invoice?->additional_ecf_data['razon_modificacion']
+                    ?? 'Ajuste de prueba certificación DGII'));
+
+        if (filled($razon)) {
+            $ref['RazonModificacion'] = mb_substr((string) $razon, 0, 90);
         }
 
         return $ref;

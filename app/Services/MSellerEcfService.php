@@ -59,6 +59,15 @@ class MSellerEcfService
         return in_array($env, ['TesteCF', 'CerteCF', 'eCF'], true) ? $env : 'TesteCF';
     }
 
+    public function baseUrl(?Company $company = null): string
+    {
+        if ($company !== null) {
+            return $company->resolvedEcfBaseUrl();
+        }
+
+        return rtrim((string) config('services.mseller.base_url', 'https://ecf.api.mseller.app'), '/');
+    }
+
     public function isConfigured(?Company $company = null, ?string $environment = null): bool
     {
         if (! $this->enabled($company)) {
@@ -177,6 +186,25 @@ class MSellerEcfService
     }
 
     /**
+     * Emite una Aprobación Comercial Electrónica (ACECF) hacia la DGII o receptor a través del motor e-CF.
+     */
+    public function sendCommercialApproval(array $approvalPayload, Company $company, ?string $environment = null): array
+    {
+        $env = $this->resolveEnvironment($company, $environment);
+        $this->assertAuthConfigured($company);
+
+        $response = $this->requestBearerOnly(
+            'POST',
+            '/'.$env.'/documentos-ecf/commercial-approval',
+            $approvalPayload,
+            $company,
+            $env
+        );
+
+        return (array) $response->json();
+    }
+
+    /**
      * Verifica autenticación con MSeller sin consumir cuota mensual de X-API-KEY.
      */
     public function testConnection(Company $company, ?string $environment = null): array
@@ -186,17 +214,72 @@ class MSellerEcfService
 
         $token = $this->token($company, $env, true);
         $apiKey = $this->resolveApiKey($company, $env);
+        $engineLabel = $company->ecfEngineLabel();
+        $baseUrl = $this->baseUrl($company);
+
+        // Auto-sincronizar metadatos del certificado si está instalado en el motor
+        $this->syncCertificateFromEngine($company);
 
         return [
             'ok' => filled($token),
             'authenticated' => filled($token),
             'environment' => $env,
+            'base_url' => $baseUrl,
             'api_key_configured' => filled($apiKey),
             'email' => $company->resolvedMsellerEmail(),
             'message' => filled($apiKey)
-                ? "Autenticación exitosa con MSeller en el entorno {$env}. API Key configurada y lista."
-                : "Autenticación exitosa con MSeller en {$env}, pero falta registrar el API Key de ese entorno.",
+                ? "Autenticación exitosa con {$engineLabel} ({$baseUrl}) en el entorno {$env}. Certificado y API Key listos."
+                : "Autenticación exitosa con {$engineLabel} en {$env}, pero falta registrar el API Key de ese entorno.",
         ];
+    }
+
+    /**
+     * Sincroniza metadatos públicos del certificado digital instalado en el motor e-CF.
+     * Útil cuando el certificado fue cargado directamente en el VPS/Motor e-CF.
+     *
+     * @return array{synced: bool, subject: string, expires_at: ?Carbon, fingerprint: string}|null
+     */
+    public function syncCertificateFromEngine(Company $company): ?array
+    {
+        $baseUrl = rtrim((string) $this->baseUrl($company), '/');
+        if (empty($baseUrl)) {
+            return null;
+        }
+
+        try {
+            $response = Http::acceptJson()
+                ->withoutVerifying()
+                ->timeout(8)
+                ->get($baseUrl.'/');
+
+            if ($response->successful()) {
+                $data = $response->json();
+                if (! empty($data['certificateConfigured']) && ! empty($data['certificate']['subject'])) {
+                    $cert = (array) $data['certificate'];
+                    $expiresAt = ! empty($cert['expiresAt']) ? Carbon::parse($cert['expiresAt']) : null;
+                    $subject = (string) ($cert['subject'] ?? 'Certificado Digital');
+                    $fingerprint = (string) ($cert['thumbprint'] ?? hash('sha256', $subject));
+
+                    $company->update([
+                        'ecf_certificate_uploaded_at' => $company->ecf_certificate_uploaded_at ?? now(),
+                        'ecf_certificate_expires_at' => $expiresAt,
+                        'ecf_certificate_subject' => mb_substr($subject, 0, 255),
+                        'ecf_certificate_fingerprint' => $fingerprint,
+                    ]);
+
+                    return [
+                        'synced' => true,
+                        'subject' => $subject,
+                        'expires_at' => $expiresAt,
+                        'fingerprint' => $fingerprint,
+                    ];
+                }
+            }
+        } catch (\Throwable $e) {
+            // Silencioso para evitar caídas si la red no está disponible
+        }
+
+        return null;
     }
 
     /**
@@ -255,22 +338,25 @@ class MSellerEcfService
         $subject = (string) ($x509['subject']['CN'] ?? $x509['subject']['O'] ?? 'Certificado Digital');
         $fingerprint = openssl_x509_fingerprint($certs['cert'], 'sha256') ?: hash('sha256', (string) ($certs['cert'] ?? ''));
 
-        // 2. Transmisión a MSeller API (formato JSON Base64 requerido por la API de MSeller)
-        $url = rtrim((string) config('services.mseller.base_url', 'https://ecf.api.mseller.app'), '/').'/'.$env.'/customer/certificate';
+        // 2. Transmisión al Motor e-CF (SellerNet .NET 8 o MSeller API)
+        $url = $this->baseUrl($company).'/'.$env.'/customer/certificate';
         $timeout = (int) config('services.mseller.timeout', 25);
         $apiKey = (string) $this->resolveApiKey($company, $env);
         $base64 = base64_encode($p12Content);
 
         $sendUploadJson = function (bool $forceRefresh) use ($url, $company, $env, $timeout, $apiKey, $base64, $password): Response {
             $token = $this->token($company, $env, $forceRefresh);
+            $rnc = preg_replace('/\D+/', '', (string) $company->tax_id) ?? '';
 
             return Http::acceptJson()
                 ->timeout($timeout)
                 ->withHeaders([
                     'Authorization' => 'Bearer '.$token,
                     'X-API-KEY' => $apiKey,
+                    'X-Tenant-Rnc' => $rnc,
                 ])
                 ->post($url, [
+                    'rnc' => $rnc,
                     'file' => $base64,
                     'p12' => $base64,
                     'certificate' => $base64,
@@ -383,7 +469,7 @@ class MSellerEcfService
         string $environment
     ): Response {
         $timeout = $customTimeout ?? (int) config('services.mseller.timeout', 15);
-        $url = rtrim((string) config('services.mseller.base_url', 'https://ecf.api.mseller.app'), '/').$path;
+        $url = $this->baseUrl($company).$path;
         $apiKey = (string) $this->resolveApiKey($company, $environment);
 
         $send = function (bool $forceRefresh) use ($method, $url, $payloadOrQuery, $company, $timeout, $environment, $apiKey): Response {
@@ -405,7 +491,7 @@ class MSellerEcfService
         }
 
         $this->incrementMonthlyRequestCount($company);
-        $this->throwIfFailed($response);
+        $this->throwIfFailed($response, $company);
 
         return $response;
     }
@@ -421,7 +507,7 @@ class MSellerEcfService
         string $environment
     ): Response {
         $timeout = (int) config('services.mseller.timeout', 20);
-        $url = rtrim((string) config('services.mseller.base_url', 'https://ecf.api.mseller.app'), '/').$path;
+        $url = $this->baseUrl($company).$path;
 
         $send = function (bool $forceRefresh) use ($method, $url, $payloadOrQuery, $company, $timeout, $environment): Response {
             $headers = [
@@ -440,17 +526,18 @@ class MSellerEcfService
             $response = $send(true);
         }
 
-        $this->throwIfFailed($response);
+        $this->throwIfFailed($response, $company);
 
         return $response;
     }
 
-    private function throwIfFailed(Response $response): void
+    private function throwIfFailed(Response $response, ?Company $company = null): void
     {
         if ($response->successful()) {
             return;
         }
 
+        $engineLabel = $company ? $company->ecfEngineLabel() : 'Motor Fiscal e-CF';
         $status = $response->status();
         $code = (string) ($response->json('code') ?? '');
         $rawMessage = $response->json('message') ?? $response->json('error') ?? $response->body();
@@ -461,19 +548,19 @@ class MSellerEcfService
 
         if ($status === 412 || $code === 'CERTIFICATE_NOT_CONFIGURED' || str_contains(strtoupper($cleanMessage), 'CERTIFICATE')) {
             throw ValidationException::withMessages([
-                'certificate' => 'El certificado digital (.p12) aún no está configurado en MSeller para este entorno. Ingrese a https://ecf.mseller.app y cargue su certificado tributario.',
-                'ecf' => 'Falta configurar el certificado digital (.p12) en el portal de MSeller.',
+                'certificate' => "El certificado digital (.p12) aún no está configurado en {$engineLabel} para este entorno. Suba su archivo .p12 en el formulario de Certificado Digital.",
+                'ecf' => "Falta configurar el certificado digital (.p12) en {$engineLabel}.",
             ]);
         }
 
         if ($status === 429) {
             throw ValidationException::withMessages([
-                'ecf' => 'Se alcanzó el límite técnico de solicitudes en MSeller. Espere unos instantes o notifique al administrador.',
+                'ecf' => "Se alcanzó el límite técnico de solicitudes en {$engineLabel}. Espere unos instantes o notifique al administrador.",
             ]);
         }
 
         throw ValidationException::withMessages([
-            'ecf' => 'MSeller rechazó la solicitud: '.$cleanMessage,
+            'ecf' => "{$engineLabel} rechazó la solicitud: ".$cleanMessage,
         ]);
     }
 
@@ -512,19 +599,27 @@ class MSellerEcfService
 
         $email = $company ? $company->resolvedMsellerEmail() : (string) config('services.mseller.email');
         $password = $company ? $company->resolvedMsellerPassword() : (string) config('services.mseller.password');
+        $engineLabel = $company ? $company->ecfEngineLabel() : 'Motor Fiscal e-CF';
+
+        $apiKey = $this->resolveApiKey($company, $env);
 
         $response = Http::acceptJson()
+            ->withoutVerifying()
             ->asJson()
+            ->withHeaders(array_filter([
+                'X-API-KEY' => $apiKey,
+            ]))
             ->timeout((int) config('services.mseller.timeout', 15))
-            ->post(rtrim((string) config('services.mseller.base_url', 'https://ecf.api.mseller.app'), '/').'/'.$env.'/customer/authentication', [
+            ->post($this->baseUrl($company).'/'.$env.'/customer/authentication', array_filter([
                 'email' => $email,
                 'password' => $password,
-            ]);
+                'apiKey' => $apiKey,
+            ]));
 
         if ($response->failed() || blank($response->json('idToken'))) {
             $detail = (string) ($response->json('message') ?? 'Credenciales inválidas o cuenta inactiva.');
             throw ValidationException::withMessages([
-                'ecf' => 'No fue posible autenticar con MSeller ('.$env.'): '.str($detail)->limit(240),
+                'ecf' => "No fue posible autenticar con {$engineLabel} ({$env}): ".str($detail)->limit(240),
             ]);
         }
 
@@ -547,15 +642,16 @@ class MSellerEcfService
 
     private function assertAuthConfigured(?Company $company = null): void
     {
+        $engineLabel = $company ? $company->ecfEngineLabel() : 'Motor Fiscal e-CF';
         if (! $this->enabled($company)) {
-            throw ValidationException::withMessages(['ecf' => 'La integración MSeller está desactivada para esta empresa.']);
+            throw ValidationException::withMessages(['ecf' => "La integración con {$engineLabel} está desactivada para esta empresa."]);
         }
 
         $email = $company ? $company->resolvedMsellerEmail() : config('services.mseller.email');
         $password = $company ? $company->resolvedMsellerPassword() : config('services.mseller.password');
 
         if (blank($email) || blank($password)) {
-            throw ValidationException::withMessages(['ecf' => 'Faltan las credenciales de acceso (correo y contraseña) de MSeller.']);
+            throw ValidationException::withMessages(['ecf' => "Faltan las credenciales de acceso (correo y contraseña) de {$engineLabel}."]);
         }
     }
 
@@ -563,10 +659,11 @@ class MSellerEcfService
     {
         $this->assertAuthConfigured($company);
         $env = $this->resolveEnvironment($company, $environment);
+        $engineLabel = $company ? $company->ecfEngineLabel() : 'Motor Fiscal e-CF';
 
         if (blank($this->resolveApiKey($company, $env))) {
             throw ValidationException::withMessages([
-                'ecf' => "Falta configurar el API Key de MSeller para el entorno {$env}.",
+                'ecf' => "Falta configurar el API Key de {$engineLabel} para el entorno {$env}.",
             ]);
         }
     }

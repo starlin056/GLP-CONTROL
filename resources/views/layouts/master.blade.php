@@ -12,6 +12,7 @@
 <body class="master-layout bg-slate-100 text-slate-900 antialiased">
     @php($masterLinks = [
         ['master.dashboard', 'Panel general'],
+        ['master.ecf-engine.index', 'Motor e-CF / DGII'],
         ['master.companies.index', 'Empresas'],
         ['master.licenses.index', 'Licencias'],
         ['master.plans.index', 'Planes comerciales'],
