@@ -65,8 +65,8 @@ class EcfPayloadBuilder
             $idDoc['IndicadorNotaCredito'] = (string) ($indNotaCredito ?? 0);
         }
 
-        if (in_array($typeCode, [31, 32, 34, 44, 45], true)) {
-            $idDoc['IndicadorEnvioDiferido'] = $ecf->is_contingency ? 1 : 0;
+        if (in_array($typeCode, [31, 32, 34, 44, 45], true) && ! empty($ecf->is_contingency)) {
+            $idDoc['IndicadorEnvioDiferido'] = 1;
         }
 
         if (in_array($typeCode, [31, 32, 34, 41], true)) {
@@ -282,7 +282,9 @@ class EcfPayloadBuilder
 
         if ($sourceItems->isNotEmpty()) {
             foreach ($sourceItems->values() as $idx => $invItem) {
-                $qty = round((float) $invItem->quantity, 4);
+                // DGII defines CantidadItem with at most two decimal places. Keep the
+                // source quantity untouched for operations; normalize only this e-CF payload.
+                $qty = round((float) $invItem->quantity, 2, PHP_ROUND_HALF_UP);
                 $lineTaxRate = (float) $invItem->tax_rate;
                 $indicator = $invItem->billing_indicator ?: ($typeCode === 46 ? 3 : ($lineTaxRate > 0 ? 1 : $defaultIndicator));
 
@@ -328,7 +330,8 @@ class EcfPayloadBuilder
                 $items[] = $row;
             }
         } else {
-            $qty = $sale ? round((float) $sale->gallons, 4) : 1.0;
+            // The e-CF schema accepts at most two decimal places for CantidadItem.
+            $qty = $sale ? round((float) $sale->gallons, 2, PHP_ROUND_HALF_UP) : 1.0;
             $lineNet = $tax > 0 ? $subtotal : $total;
             $unitNet = $qty > 0 ? round($lineNet / $qty, 4) : $lineNet;
 

@@ -226,4 +226,78 @@ class UserManualAndLicenseIndicatorTest extends TestCase
         $response->assertSee('Mantenimiento Preventivo');
         $response->assertSee('Preguntas Frecuentes de Operación');
     }
+
+    public function test_license_indicator_renders_ecf_plan_count_and_popover(): void
+    {
+        $this->seed(AccessControlSeeder::class);
+        config()->set('security.mfa.required', false);
+
+        $company = Company::create(['legal_name' => 'Estación Santiago SRL', 'trade_name' => 'Santiago Gas']);
+        $station = Station::create(['company_id' => $company->id, 'code' => 'STG', 'name' => 'Santiago GLP']);
+        $user = User::factory()->create([
+            'company_id' => $company->id,
+            'station_id' => $station->id,
+            'role' => 'admin',
+            'active' => true,
+            'must_change_password' => false,
+        ]);
+
+        $company->licenses()->delete();
+
+        $license = License::create([
+            'company_id' => $company->id,
+            'name' => 'Plan Estándar 100',
+            'starts_at' => now()->subDays(5),
+            'ends_at' => now()->addDays(25),
+            'max_users' => 5,
+            'max_stations' => 2,
+            'max_fiscal_invoices' => 100,
+            'hard_max_fiscal_invoices' => 300,
+            'fiscal_cycle_starts_at' => now()->subDays(5),
+            'status' => 'active',
+        ]);
+
+        LicenseAssignment::create([
+            'license_id' => $license->id,
+            'user_id' => $user->id,
+            'status' => 'active',
+            'activated_at' => now(),
+            'expires_at' => $license->ends_at,
+        ]);
+
+        \App\Models\Invoice::create([
+            'company_id' => $company->id,
+            'public_token' => (string) \Illuminate\Support\Str::uuid(),
+            'verification_signature' => hash('sha256', 'E31000000001'),
+            'ncf' => 'E31000000001',
+            'sequence' => 1,
+            'document_type' => 'E31',
+            'currency' => 'DOP',
+            'customer_name' => 'Cliente Test',
+            'issued_at' => now()->subHour(),
+            'subtotal' => 500,
+            'tax' => 90,
+            'total' => 590,
+            'status' => 'issued',
+        ]);
+
+        $response = $this->actingAs($user)->get(route('dashboard'));
+        $response->assertOk();
+        $response->assertSee('1/100 e-CF');
+        $response->assertSee('e-CF del Plan (DGII):');
+        $response->assertSee('Disponibles:');
+        $response->assertSee('99');
+        $response->assertSee('style="width: 1%"', false);
+
+        // Al renovar la licencia, el ciclo se reinicia a 0 e-CF consumidos
+        $license->update([
+            'ends_at' => now()->addDays(30),
+            'fiscal_cycle_starts_at' => now(),
+        ]);
+
+        $renewedResponse = $this->actingAs($user)->get(route('dashboard'));
+        $renewedResponse->assertOk();
+        $renewedResponse->assertSee('0/100 e-CF');
+        $renewedResponse->assertSee('100');
+    }
 }

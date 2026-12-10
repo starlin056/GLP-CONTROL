@@ -68,6 +68,7 @@ class QuoteConversionService
                     'customer_type' => $customer ? 'corporate' : 'consumer',
                     'customer_tax_profile_id' => $customer?->customer_tax_profile_id,
                     'customer_address' => $customer?->address,
+                    'customer_email' => filled($data['customer_email'] ?? null) ? trim((string) $data['customer_email']) : ($customer?->email ?: null),
                     'customer_trade_name' => $customer?->trade_name,
                     'customer_id' => $customer?->id,
                     'credit_days' => $quote->credit_days,
@@ -91,6 +92,10 @@ class QuoteConversionService
                     'invoice_id' => $invoice->id,
                     'idempotency_key' => 'quote:'.$quote->id,
                 ]);
+                $invoiceId = $invoice->id;
+                DB::afterCommit(static function () use ($invoiceId): void {
+                    app(CustomerInvoiceEmailService::class)->sendIfEnabled($invoiceId);
+                });
             }
 
             $quote->histories()->create([
@@ -115,6 +120,7 @@ class QuoteConversionService
             'customer_type' => $customer ? 'corporate' : 'consumer',
             'customer_tax_profile_id' => $customer?->customer_tax_profile_id,
             'customer_address' => $customer?->address,
+            'customer_email' => filled($data['customer_email'] ?? null) ? trim((string) $data['customer_email']) : ($customer?->email ?: null),
             'customer_trade_name' => $customer?->trade_name,
             'customer_id' => $customer?->id,
             'subtotal' => $quote->subtotal,

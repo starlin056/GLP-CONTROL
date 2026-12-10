@@ -45,6 +45,9 @@ class Company extends Model
         'tax_id',
         'phone',
         'email',
+        'backup_email',
+        'auto_email_invoices',
+        'auto_email_attach_xml',
         'address',
         'municipio_code',
         'provincia_code',
@@ -66,6 +69,8 @@ class Company extends Model
         return [
             'active' => 'boolean',
             'mseller_enabled' => 'boolean',
+            'auto_email_invoices' => 'boolean',
+            'auto_email_attach_xml' => 'boolean',
             'mseller_email' => 'encrypted',
             'mseller_password' => 'encrypted',
             'mseller_api_key_testecf' => 'encrypted',
@@ -204,31 +209,16 @@ class Company extends Model
 
     public function resolvedMsellerPassword(): ?string
     {
-        if (! $this->isSellerNetEngine()) {
-            if (filled($this->mseller_password) && $this->mseller_password !== 'ChangeThisStrongPassword!2026') {
-                return (string) $this->mseller_password;
-            }
-
-            if (blank($this->mseller_email) || $this->mseller_email === 'ecf@glpcontrol.local') {
-                $fallback = config('services.mseller.password');
-
-                return filled($fallback) ? (string) $fallback : null;
-            }
-
-            return null;
-        }
-
-        if (filled($this->mseller_password)) {
+        if (filled($this->mseller_password) && $this->mseller_password !== 'ChangeThisStrongPassword!2026') {
             return (string) $this->mseller_password;
         }
 
-        if (blank($this->mseller_email)) {
-            $fallback = config('services.mseller.password') ?: config('services.sellernet.password');
-
-            return filled($fallback) ? (string) $fallback : null;
+        $fallback = config('services.sellernet.password') ?: config('services.mseller.password');
+        if (filled($fallback)) {
+            return (string) $fallback;
         }
 
-        return null;
+        return filled($this->mseller_password) ? (string) $this->mseller_password : null;
     }
 
     public function hasCustomMsellerCredentials(): bool

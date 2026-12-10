@@ -17,7 +17,15 @@
         <h1 class="mt-1 text-3xl font-black">Punto de venta</h1>
         <p class="mt-2 text-sm text-slate-500">Factura por monto o galones y registra automáticamente inventario, cobro y comprobante.</p>
     </div>
-    <a href="{{ route('cash.index') }}" class="rounded-xl bg-slate-900 px-4 py-3 text-sm font-bold text-white">Administrar turno y caja →</a>
+    <div class="flex flex-wrap gap-2">
+        @can('reports.view')
+            <a href="{{ route('invoice-exports.index') }}" class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-700 shadow-sm hover:bg-slate-50">
+                <x-icon name="download" class="h-4 w-4"/>
+                <span>Exportar facturas</span>
+            </a>
+        @endcan
+        <a href="{{ route('cash.index') }}" class="rounded-xl bg-slate-900 px-4 py-3 text-sm font-bold text-white">Administrar turno y caja →</a>
+    </div>
 </div>
 
 @if(session('status'))<div class="mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">{{ session('status') }}</div>@endif
@@ -82,7 +90,7 @@
         <input type="hidden" name="cash_shift_id" value="{{ $activeShift->id }}"><input id="sale-price" type="hidden" value="{{ $station->sale_price_per_gallon }}">
         <div class="grid gap-5 sm:grid-cols-2">
             @php($quoteStatuses = ['draft' => 'Borrador', 'issued' => 'Emitida', 'sent' => 'Enviada', 'approved' => 'Aprobada'])
-            <label class="sm:col-span-2">Cotización<select id="sale-quote" name="quote_id"><option value="">Venta directa, sin cotización</option>@forelse($approvedQuotes as $quote)@php($fuelLine = $quote->items->first())<option value="{{ $quote->id }}" data-gallons="{{ $fuelLine->quantity }}" data-customer="{{ $quote->customer->legal_name ?? '' }}" data-tax="{{ $quote->customer->tax_id ?? '' }}" data-profile="{{ $quote->customer?->taxProfile && $quote->customer->taxProfile->tax_status === 'ACTIVO' ? $quote->customer->taxProfile->id : '' }}" data-terms="{{ $quote->payment_terms }}" @selected(old('quote_id') == $quote->id)>{{ $quote->number }} · {{ $quoteStatuses[$quote->status] ?? $quote->status }} · {{ $quote->customer->legal_name ?? 'Consumidor final' }} · {{ number_format((float) $fuelLine->quantity, 2) }} gal</option>@empty<option value="" disabled>No hay cotizaciones pendientes de gas</option>@endforelse</select><span id="quote-note" class="mt-1 block text-xs font-normal text-slate-500">Se listan los borradores, las emitidas y las aprobadas. Al elegir una, los galones se facturan con el precio vigente.</span></label>
+            <label class="sm:col-span-2">Cotización<select id="sale-quote" name="quote_id"><option value="">Venta directa, sin cotización</option>@forelse($approvedQuotes as $quote)@php($fuelLine = $quote->items->first())<option value="{{ $quote->id }}" data-gallons="{{ $fuelLine->quantity }}" data-customer="{{ $quote->customer->legal_name ?? '' }}" data-tax="{{ $quote->customer->tax_id ?? '' }}" data-email="{{ $quote->customer->email ?? '' }}" data-profile="{{ $quote->customer?->taxProfile && $quote->customer->taxProfile->tax_status === 'ACTIVO' ? $quote->customer->taxProfile->id : '' }}" data-terms="{{ $quote->payment_terms }}" @selected(old('quote_id') == $quote->id)>{{ $quote->number }} · {{ $quoteStatuses[$quote->status] ?? $quote->status }} · {{ $quote->customer->legal_name ?? 'Consumidor final' }} · {{ number_format((float) $fuelLine->quantity, 2) }} gal</option>@empty<option value="" disabled>No hay cotizaciones pendientes de gas</option>@endforelse</select><span id="quote-note" class="mt-1 block text-xs font-normal text-slate-500">Se listan los borradores, las emitidas y las aprobadas. Al elegir una, los galones se facturan con el precio vigente.</span></label>
             <label>Manguera<select name="dispenser_id" required><option value="">Seleccione la manguera usada</option>@foreach($dispensers as $dispenser)<option value="{{ $dispenser->id }}" @selected(old('dispenser_id')==$dispenser->id)>{{ $dispenser->code }} · {{ $dispenser->tank?->name ?? 'Tanque principal' }}</option>@endforeach</select></label>
             <label>Vendido por<input type="hidden" name="operator_id" value="{{ auth()->id() }}"><div class="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800"><span>{{ auth()->user()->name }} · {{ auth()->user()->role_label }}</span><span class="text-xs font-bold uppercase tracking-wide text-emerald-600">Sesión actual</span></div></label>
             <label>Facturar por<select id="quantity-mode" name="quantity_mode" required><option value="amount" @selected(old('quantity_mode')==='amount')>Monto en pesos</option><option value="gallons" @selected(old('quantity_mode')==='gallons')>Cantidad de galones</option></select></label>
@@ -95,6 +103,7 @@
             <input id="customer-tax-profile-id" type="hidden" name="customer_tax_profile_id" value="{{ old('customer_tax_profile_id') }}">
             <label>Cliente<input id="customer-name" name="customer_name" value="{{ old('customer_name','Consumidor final') }}" placeholder="Ej. Ministerio ABC o Consumidor final" maxlength="180"><span id="customer-profile-status" class="mt-1 block text-xs font-normal text-slate-500">E32 menor a RD$ 250,000 no requiere identificación. E31, E44 y E45 consultan el RNC.</span></label>
             <label>RNC o cédula<input id="customer-tax-id" name="customer_tax_id" value="{{ old('customer_tax_id') }}" placeholder="RNC: 401-01006-2 · Cédula: 001-1234567-8" maxlength="30"><span id="customer-tax-help" class="mt-1 block text-xs font-normal text-slate-500">Introduzca el RNC y salga del campo para consultar.</span></label>
+            <label class="sm:col-span-2">Correo del cliente (opcional)<input id="customer-email" type="email" name="customer_email" value="{{ old('customer_email') }}" placeholder="cliente@empresa.com" maxlength="255"><span class="mt-1 block text-xs font-normal text-slate-500">Si indica un correo, recibirá automáticamente la factura oficial en PDF al emitir.</span></label>
             <label id="foreign-tax-field" class="hidden sm:col-span-2">Pasaporte / ID Extranjero<input id="foreign-tax-id" name="foreign_tax_id" value="{{ old('foreign_tax_id') }}" placeholder="Ej. P98765432 (exportación o extranjero sin RNC)" maxlength="30"><span class="mt-1 block text-xs font-normal text-slate-500">Úselo en E46 Exportaciones o para comprador extranjero en E32 ≥ RD$ 250,000.</span></label>
         </div>
         <aside class="rounded-3xl bg-slate-950 p-6 text-white">
@@ -173,7 +182,7 @@
     const mode = document.querySelector('#quantity-mode'), price = Number(document.querySelector('#sale-price')?.value || 0);
     const amount = document.querySelector('#sale-amount'), gallons = document.querySelector('#sale-gallons'), payment = document.querySelector('#payment-method'), received = document.querySelector('#amount-received');
     const amountField = document.querySelector('#amount-field'), gallonsField = document.querySelector('#gallons-field'), receivedField = document.querySelector('#received-field'), referenceField = document.querySelector('#payment-reference-field'), reference = document.querySelector('#payment-reference');
-    const documentType = document.querySelector('#document-type'), customerTaxId = document.querySelector('#customer-tax-id'), customerName = document.querySelector('#customer-name'), customerProfileId = document.querySelector('#customer-tax-profile-id'), customerProfileStatus = document.querySelector('#customer-profile-status');
+    const documentType = document.querySelector('#document-type'), customerTaxId = document.querySelector('#customer-tax-id'), customerName = document.querySelector('#customer-name'), customerEmail = document.querySelector('#customer-email'), customerProfileId = document.querySelector('#customer-tax-profile-id'), customerProfileStatus = document.querySelector('#customer-profile-status');
     const quoteSelect = document.querySelector('#sale-quote'), quoteNote = document.querySelector('#quote-note');
     const selectedQuote = () => quoteSelect?.selectedOptions[0]?.value ? quoteSelect.selectedOptions[0] : null;
     const update = () => {
@@ -218,6 +227,9 @@
             customerName.value = result.legal_name;
             customerName.readOnly = true;
             customerProfileId.value = result.id;
+            if (customerEmail && result.customer_email && !customerEmail.value.trim()) {
+                customerEmail.value = result.customer_email;
+            }
             customerProfileStatus.textContent = `RNC verificado · ${result.tax_status || 'Estado consultado'}`;
             customerProfileStatus.className = 'mt-1 block text-xs font-normal text-emerald-700';
         } catch (error) {
@@ -240,6 +252,7 @@
         gallons.value = quote.dataset.gallons || '';
         if (quote.dataset.customer) customerName.value = quote.dataset.customer;
         customerTaxId.value = quote.dataset.tax || '';
+        if (customerEmail && quote.dataset.email) customerEmail.value = quote.dataset.email;
         customerProfileId.value = quote.dataset.profile || '';
         customerName.readOnly = Boolean(quote.dataset.profile);
         customerTaxId.readOnly = Boolean(quote.dataset.tax);
@@ -251,7 +264,7 @@
     quoteSelect?.addEventListener('change', applyQuote);
     customerTaxId?.addEventListener('blur', lookupRnc);
     customerTaxId?.addEventListener('input', () => { customerProfileId.value = ''; customerName.readOnly = false; clearTimeout(lookupTimer); lookupTimer = setTimeout(lookupRnc, 700); });
-    documentType?.addEventListener('change', () => { if (selectedQuote()) { update(); return; } customerProfileId.value = ''; customerName.readOnly = false; update(); if (documentType.value === 'E32') { customerName.value = 'Consumidor final'; customerTaxId.value = ''; } });
+    documentType?.addEventListener('change', () => { if (selectedQuote()) { update(); return; } customerProfileId.value = ''; customerName.readOnly = false; update(); if (documentType.value === 'E32') { customerName.value = 'Consumidor final'; customerTaxId.value = ''; if (customerEmail) customerEmail.value = ''; } });
     applyQuote();
 })();
 </script>

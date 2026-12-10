@@ -517,8 +517,13 @@ class FiscalInvoiceLimitationTest extends TestCase
         $invoiceService = app(InvoiceService::class);
         $licenseService = app(LicenseService::class);
 
-        // Facturas 1 y 2: incluidas en el plan sin sobrecargo
+        // Factura 1: mitad del cupo incluido, pero un tercio del tope duro.
         $invoiceService->issue($user, ['document_type' => 'E32', 'subtotal' => 200, 'total' => 200]);
+        $usageAfterOne = $licenseService->getFiscalInvoiceUsage($company);
+        $this->assertSame(50.0, $usageAfterOne['included_percent']);
+        $this->assertSame(33.3, $usageAfterOne['ceiling_percent']);
+
+        // Factura 2: completa el cupo incluido sin alcanzar el tope duro.
         $invoiceService->issue($user, ['document_type' => 'E32', 'subtotal' => 200, 'total' => 200]);
 
         $usageAtSoftLimit = $licenseService->getFiscalInvoiceUsage($company);
@@ -526,6 +531,8 @@ class FiscalInvoiceLimitationTest extends TestCase
         $this->assertSame(0, $usageAtSoftLimit['extra']);
         $this->assertTrue($usageAtSoftLimit['is_limit_reached']);
         $this->assertFalse($usageAtSoftLimit['is_hard_limit_reached']);
+        $this->assertSame(100.0, $usageAtSoftLimit['included_percent']);
+        $this->assertSame(66.7, $usageAtSoftLimit['ceiling_percent']);
 
         // Factura 3: permitida como excedente facturable (+RD$ 3.50) y alcanza el tope duro de 3
         $invoiceService->issue($user, ['document_type' => 'E32', 'subtotal' => 200, 'total' => 200]);

@@ -44,11 +44,17 @@
             <h1 class="mt-2 text-3xl font-black tracking-tight text-slate-950 sm:text-4xl">Centro de control ejecutivo</h1>
             <p class="mt-2 max-w-3xl text-sm leading-6 text-slate-500">Productividad, inventario, caja y salud de equipos en una sola vista. El análisis se calcula dentro del sistema y no envía información a servicios externos.</p>
         </div>
-        <div class="rounded-2xl border border-slate-200 bg-white p-2 shadow-sm" aria-label="Período del reporte">
-            <div class="flex items-center gap-1">
-                @foreach([7 => '7 días', 30 => '30 días', 90 => '90 días'] as $days => $label)
-                    <a href="{{ route('reports.index', ['period' => $days]) }}" class="rounded-xl px-4 py-2.5 text-sm font-black transition {{ $report['period']['days'] === $days ? 'bg-slate-950 text-white shadow-lg' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-950' }}" @if($report['period']['days'] === $days) aria-current="page" @endif>{{ $label }}</a>
-                @endforeach
+        <div class="flex flex-wrap items-center gap-3">
+            <a href="{{ route('invoice-exports.index') }}" class="inline-flex items-center gap-2 rounded-2xl bg-blue-600 px-4 py-3 text-sm font-black text-white shadow-sm transition hover:bg-blue-700">
+                <x-icon name="download" class="h-4 w-4"/>
+                <span>Exportar facturas</span>
+            </a>
+            <div class="rounded-2xl border border-slate-200 bg-white p-2 shadow-sm" aria-label="Período del reporte">
+                <div class="flex items-center gap-1">
+                    @foreach([7 => '7 días', 30 => '30 días', 90 => '90 días'] as $days => $label)
+                        <a href="{{ route('reports.index', ['period' => $days]) }}" class="rounded-xl px-4 py-2.5 text-sm font-black transition {{ $report['period']['days'] === $days ? 'bg-slate-950 text-white shadow-lg' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-950' }}" @if($report['period']['days'] === $days) aria-current="page" @endif>{{ $label }}</a>
+                    @endforeach
+                </div>
             </div>
         </div>
     </header>

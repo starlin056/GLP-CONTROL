@@ -64,6 +64,7 @@ return [
         'api_key_certecf' => env('SELLERNET_API_KEY_CERTECF', 'glp_certecf_key_2026'),
         'api_key_ecf' => env('SELLERNET_API_KEY_ECF', 'glp_prod_ecf_key_2026'),
         'webhook_secret' => env('SELLERNET_WEBHOOK_SECRET', 'whsec_local_sellernet_secret_2026'),
+        'env_webhook_secret' => env('SELLERNET_WEBHOOK_SECRET'),
     ],
 
     'zarelafact' => [

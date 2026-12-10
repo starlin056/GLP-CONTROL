@@ -146,6 +146,7 @@ class SalesService
                 'customer_type' => $sale->customer_type,
                 'customer_tax_profile_id' => $sale->customer_tax_profile_id,
                 'customer_address' => $sale->customer_address,
+                'customer_email' => filled($data['customer_email'] ?? null) ? trim((string) $data['customer_email']) : null,
                 'customer_trade_name' => $sale->customer_trade_name,
                 'customer_tax_status' => $sale->customer_tax_status,
                 'subtotal' => $subtotal,
@@ -184,6 +185,11 @@ class SalesService
             if ($invoice->isElectronic()) {
                 $this->invoiceService->registerAndDispatchEcf($invoice, $sale->id, $shift->id, $user->id, true);
             }
+
+            $invoiceId = $invoice->id;
+            DB::afterCommit(static function () use ($invoiceId): void {
+                app(CustomerInvoiceEmailService::class)->sendIfEnabled($invoiceId);
+            });
 
             InventoryMovement::create([
                 'station_id' => $station->id,

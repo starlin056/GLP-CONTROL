@@ -35,7 +35,7 @@
             <label>Sello<input name="truck_seal" value="{{ old('truck_seal') }}" placeholder="Ej. SEL-7890"></label>
             <label>Tanque antes<input type="number" step="0.0001" min="0" name="tank_before_gallons" value="{{ old('tank_before_gallons') }}" placeholder="Ej. 800.0000"></label>
             <label>Tanque después<input type="number" step="0.0001" min="0" name="tank_after_gallons" value="{{ old('tank_after_gallons') }}" placeholder="Ej. 5298.5000"></label>
-            <label>Factura o conduce<input type="file" name="invoice_file" accept="{{ $purchasePdfEnabled ? '.pdf,.jpg,.jpeg,.png' : '.jpg,.jpeg,.png' }}"><span class="mt-1 block text-xs font-normal text-slate-500">{{ $purchasePdfEnabled ? 'PDF, JPG o PNG' : 'JPG o PNG' }}, opcional, máximo 5 MB.</span></label>
+            <label>Factura o conduce<input type="file" name="invoice_file" accept="{{ $purchasePdfEnabled ? '.pdf,.jpg,.jpeg,.png,.webp' : '.jpg,.jpeg,.png,.webp' }}"><span class="mt-1 block text-xs font-normal text-slate-500">{{ $purchasePdfEnabled ? 'PDF, JPG, PNG o WEBP' : 'JPG, PNG o WEBP' }}, opcional, máximo 5 MB.</span></label>
             <label class="sm:col-span-2 xl:col-span-4">Observación<textarea name="observation" rows="3" placeholder="Describa diferencias o incidencias" required>{{ old('observation') }}</textarea></label>
         </div>
     </section>

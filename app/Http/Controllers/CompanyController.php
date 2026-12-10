@@ -18,6 +18,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use App\Services\SecureUploadService;
 use App\Services\AuditService;
 use App\Services\EcfPayloadBuilder;
+use App\Services\EcfReconciliationService;
 use App\Services\MSellerEcfService;
 use App\Services\RncLookupService;
 use App\Services\ZarelaFactEcfService;
@@ -34,10 +35,18 @@ class CompanyController extends Controller
         $fiscalUsage = $licenseService->getFiscalInvoiceUsage($company);
 
         $ecfDocuments = EcfDocument::with('invoice')
-            ->whereHas('invoice', fn ($query) => $query->where('company_id', $company->id))
+            ->where('company_id', $company->id)
             ->latest()
-            ->limit(10)
+            ->limit(15)
             ->get();
+        $ecfStatsQuery = EcfDocument::query()->where('company_id', $company->id);
+        $ecfStats = [
+            'total' => (clone $ecfStatsQuery)->count(),
+            'accepted' => (clone $ecfStatsQuery)->whereIn('status', ['accepted', 'accepted_conditional'])->count(),
+            'pending' => (clone $ecfStatsQuery)->whereIn('status', ['queued', 'sending', 'received'])->count(),
+            'not_found' => (clone $ecfStatsQuery)->where('status', 'not_found')->count(),
+            'rejected' => (clone $ecfStatsQuery)->whereIn('status', ['rejected', 'error'])->count(),
+        ];
         $ecfProvider = (string) config('services.zarelafact.provider', 'zarelafact');
         $isZarelaFact = $ecfProvider === 'zarelafact';
 
@@ -145,7 +154,8 @@ class CompanyController extends Controller
             'ecfValidateBeforeSend',
             'ecfStatus',
             'ecfExtraInfo',
-            'fiscalUsage'
+            'fiscalUsage',
+            'ecfStats'
         ));
     }
 
@@ -207,9 +217,15 @@ class CompanyController extends Controller
             'tax_id' => ['nullable', 'string', 'max:30'],
             'phone' => ['nullable', 'string', 'max:40'],
             'email' => ['nullable', 'email', 'max:180'],
+            'backup_email' => ['nullable', 'email', 'max:255'],
+            'auto_email_invoices' => ['nullable', 'boolean'],
+            'auto_email_attach_xml' => ['nullable', 'boolean'],
             'address' => ['nullable', 'string', 'max:255'],
             'logo' => ['nullable', 'image', 'mimes:jpg,jpeg,png', 'max:4096'],
         ]);
+        $data['backup_email'] = filled($data['backup_email'] ?? null) ? trim((string) $data['backup_email']) : null;
+        $data['auto_email_invoices'] = $request->boolean('auto_email_invoices');
+        $data['auto_email_attach_xml'] = $request->boolean('auto_email_attach_xml');
 
         if (filled($data['tax_id'] ?? null)) {
             $normalizedRnc = RncLookupService::normalize((string) $data['tax_id']);
@@ -245,7 +261,18 @@ class CompanyController extends Controller
 
         unset($data['logo']);
         $oldLogo = $company->logo_path;
-        $before = $company->only(['legal_name', 'trade_name', 'tax_id', 'phone', 'email', 'address', 'logo_path']);
+        $before = $company->only([
+            'legal_name',
+            'trade_name',
+            'tax_id',
+            'phone',
+            'email',
+            'backup_email',
+            'auto_email_invoices',
+            'auto_email_attach_xml',
+            'address',
+            'logo_path',
+        ]);
         try {
             $company->update($data);
         } catch (Throwable $exception) {
@@ -733,5 +760,42 @@ class CompanyController extends Controller
         ]);
 
         return back()->with('status', 'Modo de contingencia fiscal actualizado correctamente.');
+    }
+
+    public function reconcileDgii(Request $request, EcfReconciliationService $reconciler, AuditService $audit)
+    {
+        abort_unless($request->user()->can('company.fiscal_manage'), 403);
+        $company = Company::findOrFail($request->user()->company_id);
+
+        $data = $request->validate([
+            'environment' => ['nullable', 'in:eCF,CerteCF,TesteCF,all'],
+            'batch_size' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'after_id' => ['nullable', 'integer', 'min:0'],
+        ]);
+
+        $env = $data['environment'] ?? $company->activeMsellerEnvironment();
+        $result = $reconciler->reconcileBatch(
+            $company,
+            $env,
+            (int) ($data['batch_size'] ?? 25),
+            ['received', 'queued', 'sending'],
+            (int) ($data['after_id'] ?? 0)
+        );
+
+        $audit->record($request, 'ecf_dgii_reconciled', 'company', $company, [
+            'environment' => $env,
+            'processed' => $result['processed'],
+            'accepted' => $result['accepted'],
+            'accepted_conditional' => $result['accepted_conditional'],
+            'rejected' => $result['rejected'],
+            'not_found' => $result['not_found'],
+            'still_pending' => $result['still_pending'],
+        ]);
+
+        if ($request->expectsJson()) {
+            return response()->json($result);
+        }
+
+        return back()->with('status', "Conciliación DGII completada: {$result['processed']} procesados ({$result['accepted']} aceptados, {$result['not_found']} no encontrados, {$result['rejected']} rechazados).");
     }
 }

@@ -8,7 +8,15 @@
         <h1 class="mt-1 text-3xl font-black text-slate-900">Control de facturas</h1>
         <p class="mt-2 text-sm text-slate-500">{{ $isAdministrator ? 'Autorice reversiones de turno, emita Notas de Crédito/Débito (E34/E33), Compras/Gastos/Exterior (E41/E43/E47) y anule secuencias vírgenes (ANECF).' : 'Consulte el estado de las solicitudes de anulación que ha enviado.' }}</p>
     </div>
-    <a href="{{ route('sales.index') }}" class="rounded-xl border border-slate-200 bg-white px-4 py-3 text-center text-sm font-bold text-slate-700 shadow-sm">Ir al punto de venta →</a>
+    <div class="flex flex-wrap gap-2">
+        @if(auth()->user()->can('reports.view') || auth()->user()->can('invoice_control.authorize') || auth()->user()->can('company.fiscal_manage'))
+            <a href="{{ route('invoice-exports.index') }}" class="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-center text-sm font-bold text-white shadow-sm transition hover:bg-blue-700">
+                <x-icon name="download" class="h-4 w-4"/>
+                <span>Exportar facturas (ZIP / PDF / Excel)</span>
+            </a>
+        @endif
+        <a href="{{ route('sales.index') }}" class="rounded-xl border border-slate-200 bg-white px-4 py-3 text-center text-sm font-bold text-slate-700 shadow-sm hover:bg-slate-50">Ir al punto de venta →</a>
+    </div>
 </div>
 
 @if(session('status'))<div class="mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">{{ session('status') }}</div>@endif

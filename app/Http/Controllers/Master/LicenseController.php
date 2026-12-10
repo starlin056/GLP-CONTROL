@@ -10,12 +10,15 @@ use App\Models\License;
 use App\Models\LicenseAssignment;
 use App\Models\User;
 use App\Services\AuditService;
+use App\Services\FiscalBackupService;
 use App\Services\LicenseService;
 use App\Services\PlanChangeService;
 use App\Services\UserProvisioningService;
+use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -145,13 +148,24 @@ class LicenseController extends Controller
         $occupied = $licenses->occupiedSeats($license);
         if ((int) $data['max_users'] < $occupied) throw ValidationException::withMessages(['max_users' => "Hay {$occupied} asientos ocupados."]);
 
-        DB::transaction(function () use ($license, $data, $provisioning): void {
+        $shouldResetCycle = $request->boolean('reset_fiscal_cycle') || ($license->status !== 'active' && $data['status'] === 'active');
+        $previousCycleStart = $license->fiscal_cycle_starts_at ?? $license->starts_at;
+
+        if ($shouldResetCycle) {
+            $data['fiscal_cycle_starts_at'] = now();
+        }
+
+        DB::transaction(function () use ($license, $data, $provisioning, $shouldResetCycle, $previousCycleStart): void {
             $license->update($data);
             $license->assignments()->where('status', 'active')->update(['expires_at' => $license->ends_at, 'updated_at' => now()]);
             if (in_array($license->status, ['suspended', 'revoked', 'expired'], true)) {
                 foreach ($license->assignments()->with('user')->where('status', 'active')->get() as $assignment) {
                     $provisioning->invalidateSessions($assignment->user);
                 }
+            }
+
+            if ($shouldResetCycle && $license->company) {
+                $this->scheduleRenewalFiscalBackup($license->company, $previousCycleStart, 'Actualización / Reactivación de Licencia');
             }
         });
         $audit->record($request, 'updated', 'licenses', $license, ['status' => $license->status, 'max_users' => $license->max_users]);
@@ -180,8 +194,9 @@ class LicenseController extends Controller
         // Si la licencia aún está vigente, sumamos al vencimiento actual. Si ya venció, sumamos a partir de hoy.
         $baseDate = ($license->ends_at && $license->ends_at->isFuture()) ? $license->ends_at->copy() : now();
         $newEndsAt = $baseDate->copy()->addDays($daysToAdd);
+        $previousCycleStart = $license->fiscal_cycle_starts_at ?? $license->starts_at;
 
-        DB::transaction(function () use ($license, $newEndsAt): void {
+        DB::transaction(function () use ($license, $newEndsAt, $previousCycleStart, $daysToAdd): void {
             $license->update([
                 'ends_at' => $newEndsAt,
                 'status' => 'active', // Reactivar automáticamente
@@ -193,6 +208,14 @@ class LicenseController extends Controller
                 'expires_at' => $newEndsAt,
                 'updated_at' => now(),
             ]);
+
+            if ($license->company) {
+                $this->scheduleRenewalFiscalBackup(
+                    $license->company,
+                    $previousCycleStart,
+                    "Renovación Rápida de Licencia (+{$daysToAdd} días)"
+                );
+            }
         });
 
         $companyName = $license->company->trade_name ?: $license->company->legal_name;
@@ -204,6 +227,29 @@ class LicenseController extends Controller
         ]);
 
         return back()->with('status', "Licencia de {$companyName} renovada con éxito por {$daysToAdd} días (Vigencia hasta: {$newEndsAt->format('d/m/Y')}).");
+    }
+
+    private function scheduleRenewalFiscalBackup(Company $company, ?CarbonInterface $previousCycleStart, string $reason): void
+    {
+        $companyId = $company->id;
+        $anchorIso = $previousCycleStart?->toIso8601String();
+
+        DB::afterCommit(static function () use ($companyId, $anchorIso, $reason): void {
+            try {
+                $freshCompany = Company::find($companyId);
+                if (! $freshCompany) {
+                    return;
+                }
+                $service = app(FiscalBackupService::class);
+                $range = $service->resolveRenewalPeriodRange($anchorIso ? Carbon::parse($anchorIso) : null);
+                $service->sendPeriodBackup($freshCompany, $range['from'], $range['to'], $reason, true);
+            } catch (\Throwable $e) {
+                Log::warning('Error no bloqueante al enviar respaldo fiscal tras renovación de licencia.', [
+                    'company_id' => $companyId,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        });
     }
 
     /**
@@ -291,6 +337,7 @@ class LicenseController extends Controller
                     'starts_at' => $resetsTerm ? $windowStart : $license->starts_at,
                     'ends_at' => $endsAt,
                     'status' => 'active',
+                    'fiscal_cycle_starts_at' => $resetsTerm ? now() : $license->fiscal_cycle_starts_at,
                 ]);
                 $license->assignments()->where('status', 'active')->update([
                     'expires_at' => $endsAt,

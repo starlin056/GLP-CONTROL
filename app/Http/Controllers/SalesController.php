@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\SyncEcfDocument;
 use App\Models\CashShift;
 use App\Models\Customer;
 use App\Models\CustomerTaxProfile;
@@ -30,6 +31,10 @@ class SalesController extends Controller
         abort_unless($request->user()->can('sales.view'), 403);
         $data = $request->validate(['customer_tax_id' => ['required', 'string', 'max:30']]);
         $profile = $lookup->lookup((int) $request->user()->company_id, $data['customer_tax_id']);
+        $customer = Customer::query()
+            ->where('company_id', $request->user()->company_id)
+            ->where('tax_id', $profile->tax_id)
+            ->first();
 
         return response()->json([
             'id' => $profile->id,
@@ -40,6 +45,7 @@ class SalesController extends Controller
             'address' => $profile->address,
             'economic_activity' => $profile->economic_activity,
             'tax_status' => $profile->tax_status,
+            'customer_email' => $customer?->email,
             'last_verified_at' => $profile->last_verified_at?->toIso8601String(),
         ]);
     }
@@ -119,6 +125,7 @@ class SalesController extends Controller
             'customer_name' => ['nullable', 'string', 'max:180'],
             'customer_tax_id' => ['nullable', 'string', 'max:30'],
             'foreign_tax_id' => ['nullable', 'string', 'max:30'],
+            'customer_email' => ['nullable', 'email', 'max:255'],
             'customer_tax_profile_id' => ['nullable', 'integer'],
             'quote_id' => ['nullable', 'integer'],
         ]);
@@ -194,11 +201,15 @@ class SalesController extends Controller
         $data['customer_tax_profile_id'] = $profile?->id;
         $data['customer_tax_id'] = $normalizedTaxId !== '' ? $normalizedTaxId : null;
         $data['foreign_tax_id'] = filled($data['foreign_tax_id'] ?? null) ? trim((string) $data['foreign_tax_id']) : null;
+        $customerEmail = filled($data['customer_email'] ?? null) ? trim((string) $data['customer_email']) : null;
         $data['payment_reference'] = filled($data['payment_reference'] ?? null) ? trim($data['payment_reference']) : null;
         $customer = $profile && $data['customer_tax_id']
-            ? $this->rememberCustomer($customers, $request->user(), $profile)
+            ? $this->rememberCustomer($customers, $request->user(), $profile, $customerEmail)
             : null;
-        if ($customer) $data['customer_id'] = $customer->id;
+        if ($customer) {
+            $data['customer_id'] = $customer->id;
+        }
+        $data['customer_email'] = $customerEmail ?? ($customer?->email ?: null);
 
         $quote = $this->approvedFuelQuote($request, $data['quote_id'] ?? null);
         if ($quote?->status === 'converted') {
@@ -217,6 +228,7 @@ class SalesController extends Controller
                 'operator_id' => $data['operator_id'],
                 'payment_method' => $data['payment_method'],
                 'amount_received' => $data['amount_received'] ?? null,
+                'customer_email' => $data['customer_email'],
             ]);
             $sale = $quote->sale;
             $status = "Cotización {$quote->number} facturada. El inventario y la caja quedaron registrados.";
@@ -234,12 +246,37 @@ class SalesController extends Controller
         abort_unless($request->user()->can('sales.view'), 403);
         abort_unless($sale->station_id === $request->user()->station_id, 404);
         $this->assertSaleAccess($request, $sale);
-        $sale->load(['station.company', 'invoice.template', 'invoice.ecfDocument', 'invoice.receivable.allocations.receipt', 'invoice.receivable.movements', 'dispenser', 'operator', 'cashier', 'shift', 'voidRequests.requester', 'voidRequests.reviewer']);
+        $sale->load(['station.company', 'invoice.template', 'invoice.fiscalAuthorization', 'invoice.referencedInvoice', 'invoice.ecfDocument', 'invoice.receivable.allocations.receipt', 'invoice.receivable.movements', 'dispenser', 'operator', 'cashier', 'shift', 'voidRequests.requester', 'voidRequests.reviewer']);
         $qrDataUri = $sale->invoice ? $invoiceService->qrDataUri($invoiceService->officialQrUrl($sale->invoice)) : null;
         $templateSettings = $sale->invoice ? $invoiceService->templateSettings($sale->invoice) : $invoiceService->templateSettings(new \App\Models\Invoice());
+        $expirationDate = $sale->invoice ? $invoiceService->formattedFiscalExpirationDate($sale->invoice) : null;
+        $documentLabel = $sale->invoice ? $invoiceService->documentLabel($sale->invoice) : 'Comprobante de venta';
+        $ncfPrefix = $sale->invoice ? $invoiceService->ncfPrefix($sale->invoice) : 'e-NCF';
         $pendingVoidRequest = $sale->voidRequests->firstWhere('status', 'pending');
 
-        return view('sales.show', compact('sale', 'qrDataUri', 'templateSettings', 'pendingVoidRequest'));
+        return view('sales.show', compact('sale', 'qrDataUri', 'templateSettings', 'expirationDate', 'documentLabel', 'ncfPrefix', 'pendingVoidRequest'));
+    }
+
+    public function syncEcf(Request $request, Sale $sale)
+    {
+        abort_unless($request->user()->can('sales.view'), 403);
+        abort_unless($sale->station_id === $request->user()->station_id, 404);
+        $this->assertSaleAccess($request, $sale);
+
+        $ecf = $sale->invoice?->ecfDocument;
+        if (! $ecf) {
+            return back()->withErrors(['ecf' => 'Esta venta no tiene un comprobante electrónico e-CF asociado.']);
+        }
+
+        try {
+            SyncEcfDocument::dispatchSync($ecf->id, true);
+            $ecf->refresh();
+            $diag = $ecf->diagnosticMessage();
+
+            return back()->with('status', "Estado e-CF {$ecf->encf} actualizado ({$ecf->statusLabel()}): {$diag}");
+        } catch (\Throwable $e) {
+            return back()->withErrors(['ecf' => 'No se pudo consultar el estado ante el Motor e-CF: '.$e->getMessage()]);
+        }
     }
 
     public function requestVoid(Request $request, Sale $sale, SaleVoidAuthorizationService $service, AuditService $audit)
@@ -317,10 +354,10 @@ class SalesController extends Controller
         return $quote;
     }
 
-    private function rememberCustomer(CustomerService $customers, User $user, CustomerTaxProfile $profile): Customer
+    private function rememberCustomer(CustomerService $customers, User $user, CustomerTaxProfile $profile, ?string $email = null): Customer
     {
         try {
-            return $customers->save($user, [
+            $payload = [
                 'tax_id' => $profile->tax_id,
                 'legal_name' => $profile->legal_name,
                 'trade_name' => $profile->trade_name,
@@ -328,7 +365,12 @@ class SalesController extends Controller
                 'type' => strlen($profile->tax_id) === 11 ? 'individual' : 'business',
                 'primary_station_id' => $user->station_id,
                 'active' => true,
-            ]);
+            ];
+            if ($email !== null && $email !== '') {
+                $payload['email'] = $email;
+            }
+
+            return $customers->save($user, $payload);
         } catch (ValidationException $exception) {
             $message = collect($exception->errors())->flatten()->first() ?: 'No se pudo guardar el cliente.';
             throw ValidationException::withMessages(['customer_tax_id' => $message]);

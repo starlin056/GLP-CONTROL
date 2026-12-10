@@ -847,6 +847,6 @@
             }
         });
     </script>
-    @include('components.system-updates-modal', ['autoOpen' => false])
+    @include('components.system-updates-modal')
 </body>
 </html>

@@ -325,6 +325,7 @@ class GlobalSearchService
             ['label' => 'Cotizaciones', 'route' => 'quotes.index', 'permission' => 'quotes.view', 'group' => 'Operación', 'keywords' => ['cotizacion', 'cotización', 'cotizaciones', 'presupuesto']],
             ['label' => 'Cuentas por cobrar', 'route' => 'receivables.index', 'permission' => 'receivables.view', 'group' => 'Administración', 'keywords' => ['cuentas por cobrar', 'cobros', 'cartera', 'cxc', 'credito', 'crédito']],
             ['label' => 'Facturación fiscal', 'route' => 'company.index', 'permission' => 'company.view', 'group' => 'Sistema', 'keywords' => ['ncf', 'comprobante', 'fiscal', 'dgii']],
+            ['label' => 'Exportar facturas (ZIP / PDF / Excel)', 'route' => 'invoice-exports.index', 'permission' => 'reports.view', 'group' => 'Administración', 'keywords' => ['exportar', 'descargar', 'facturas', 'zip', 'comprimido', 'pdf', 'excel', 'xlsx', 'vendidas', 'contabilidad']],
             ['label' => 'Tanques e inventario', 'route' => 'inventory.index', 'permission' => 'inventory.view', 'group' => 'Operación', 'keywords' => ['tanque', 'tanques', 'glp', 'inventario']],
         ];
 

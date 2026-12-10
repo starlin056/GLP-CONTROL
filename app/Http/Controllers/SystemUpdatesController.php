@@ -10,9 +10,9 @@ class SystemUpdatesController extends Controller
     {
         return response()->json([
             'version' => config('app.version'),
-            'revision' => '2026.11.05-v1.0.0.2',
+            'revision' => '2026.11.13-v1.0.0.3',
             'title' => 'Novedades y Actualizaciones del Sistema',
-            'subtitle' => 'Emisión oficial en Producción DGII (e-CF), webhooks HMAC blindados y mejoras de seguridad.',
+            'subtitle' => 'Emisión oficial en Producción DGII (e-CF), Representación Impresa DGII, diagnóstico de rechazos y sincronización Motor e-CF.',
             'items' => [
                 [
                     'tag' => 'Producción e-CF',
@@ -21,8 +21,8 @@ class SystemUpdatesController extends Controller
                     'status' => 'completed',
                     'status_label' => 'Completada',
                     'icon' => 'document-check',
-                    'title' => 'Puesta en Producción Oficial DGII y Receptor Webhook Blindado (v1.0.0.2)',
-                    'message' => 'Habilitación completa para emisión en entorno de Producción Oficial e-CF ante la DGII: receptor Webhook HMAC-SHA256 con filtrado seguro de eventos de prueba, validación diagnóstica de esquemas desde el panel Master, detección integral de credenciales multi-tenant aisladas y rediseño corporativo de los flujos de recuperación y actualización de contraseñas.',
+                    'title' => 'Puesta en Producción Oficial DGII, RI Normativa y Sincronización Motor e-CF (v1.0.0.3)',
+                    'message' => 'Representación Impresa térmica 80mm y PDF A4 optimizada con QR oficial DGII, e-NCF y fecha de vencimiento obligatoria; diagnóstico completo de errores DGII y botón de sincronización directa en facturas; consumo de e-CF del plan por ciclo de licencia; edición de compras con adjuntos; y sincronización automática de entorno entre Master y el Motor e-CF.',
                 ],
                 [
                     'tag' => 'Facturación e-CF',

@@ -104,7 +104,6 @@ class LoginController extends Controller
 
         $request->user()->update(['last_login_at' => now()]);
         $audit->record($request, 'login', 'auth');
-        $request->session()->put('announce_system_updates', true);
 
         if ($request->user()->must_change_password) {
             return redirect()->route('password.force.edit');

@@ -12,11 +12,10 @@ use App\Models\License;
 use App\Models\Role;
 use App\Services\AuditService;
 use App\Services\EcfPayloadBuilder;
+use App\Services\EcfReconciliationService;
 use App\Services\InvoiceService;
 use App\Services\MSellerEcfService;
 use App\Services\UserProvisioningService;
-use Dompdf\Dompdf;
-use Dompdf\Options;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -69,6 +68,7 @@ class CompanyController extends Controller
                 'hard_max_fiscal_invoices' => $plan?->hard_max_fiscal_invoices,
                 'extra_fiscal_invoice_price' => $plan?->extra_fiscal_invoice_price ?? 1,
                 'allow_overage' => $plan?->allow_overage ?? true,
+                'fiscal_cycle_starts_at' => $data['starts_at'],
                 'status' => 'active',
                 'created_by' => $request->user()->id,
             ]);
@@ -260,17 +260,27 @@ class CompanyController extends Controller
         $company->update($updates);
         $mseller->forgetCachedTokens($company);
 
+        $engineEnvSync = $mseller->syncEnvironmentToEngine($company, $company->activeMsellerEnvironment());
+
         $audit->record($request, 'mseller_credentials_updated', 'companies', $company, [
             'ecf_engine_mode' => $company->ecf_engine_mode,
             'ecf_custom_base_url' => $company->ecf_custom_base_url,
             'mseller_environment' => $company->mseller_environment,
             'ecf_certification_status' => $company->ecf_certification_status,
             'mseller_monthly_req_limit' => $company->mseller_monthly_req_limit,
+            'engine_environment_synced' => (bool) ($engineEnvSync['ok'] ?? false),
         ]);
+
+        $statusMessage = 'Configuración de '.$company->ecfEngineLabel().' ('.$company->resolvedEcfBaseUrl().') guardada exitosamente. Entorno activo: '.$company->activeMsellerEnvironment().'.';
+        if ($engineEnvSync['ok'] ?? false) {
+            $statusMessage .= ' Motor e-CF actualizado a '.$company->activeMsellerEnvironment().'.';
+        } elseif (! ($engineEnvSync['skipped'] ?? false) && filled($engineEnvSync['message'] ?? null)) {
+            $statusMessage .= ' (Aviso sincronización Motor: '.$engineEnvSync['message'].')';
+        }
 
         return redirect()
             ->route('master.companies.show', ['company' => $company, 'tab' => 'mseller'])
-            ->with('status', 'Configuración de '.$company->ecfEngineLabel().' ('.$company->resolvedEcfBaseUrl().') guardada exitosamente.');
+            ->with('status', $statusMessage);
     }
 
     public function quickSetupSellerNet(Request $request, Company $company, MSellerEcfService $mseller, AuditService $audit)
@@ -920,9 +930,12 @@ class CompanyController extends Controller
         $qrUrl = $ecfDocument->qr_url ?: $invoiceService->officialQrUrl($invoice);
         $qrDataUri = $invoiceService->qrDataUri($qrUrl);
         $templateSettings = $invoiceService->activeTemplateSettings($company);
+        $expirationDate = $invoiceService->formattedFiscalExpirationDate($invoice);
+        $documentLabel = $invoiceService->documentLabel($invoice);
+        $ncfPrefix = $invoiceService->ncfPrefix($invoice);
         $ecfDoc = $ecfDocument;
 
-        return view('invoices.print', compact('invoice', 'ecfDoc', 'qrDataUri', 'templateSettings'));
+        return view('invoices.print', compact('invoice', 'ecfDoc', 'qrDataUri', 'templateSettings', 'expirationDate', 'documentLabel', 'ncfPrefix'));
     }
 
     public function downloadEcfDocumentPdf(Company $company, EcfDocument $ecfDocument, InvoiceService $invoiceService)
@@ -930,34 +943,13 @@ class CompanyController extends Controller
         abort_if((int) $ecfDocument->company_id !== (int) $company->id, 404);
 
         $invoice = $this->resolveInvoiceForEcfDocument($company, $ecfDocument);
-        $qrUrl = $ecfDocument->qr_url ?: $invoiceService->officialQrUrl($invoice);
-        $qrDataUri = $invoiceService->qrDataUri($qrUrl);
         $templateSettings = $invoiceService->activeTemplateSettings($company);
-        $ecfDoc = $ecfDocument;
-
-        $html = view('invoices.ri_pdf', compact('invoice', 'ecfDoc', 'qrDataUri', 'templateSettings'))->render();
-
-        $tempDir = storage_path('app/dompdf');
-        if (! is_dir($tempDir)) {
-            mkdir($tempDir, 0755, true);
-        }
-
-        $options = new Options();
-        $options->set('isRemoteEnabled', false);
-        $options->set('defaultFont', 'DejaVu Sans');
-        $options->set('tempDir', $tempDir);
-        $options->set('fontDir', $tempDir);
-        $options->set('fontCache', $tempDir);
-
-        $dompdf = new Dompdf($options);
-        $dompdf->loadHtml($html, 'UTF-8');
-        $dompdf->setPaper('letter', 'portrait');
-        $dompdf->render();
+        $pdf = $invoiceService->renderRiPdf($invoice, $ecfDocument, $templateSettings);
 
         $rnc = preg_replace('/\D+/', '', (string) $company->tax_id) ?: 'RNC';
         $filename = "RI_{$rnc}_{$ecfDocument->encf}.pdf";
 
-        return response($dompdf->output(), 200, [
+        return response($pdf, 200, [
             'Content-Type' => 'application/pdf',
             'Content-Disposition' => 'attachment; filename="'.$filename.'"',
         ]);
@@ -985,34 +977,11 @@ class CompanyController extends Controller
             return back()->withErrors(['mseller' => 'No se pudo crear el archivo ZIP de Representaciones Impresas.']);
         }
 
-        $tempDir = storage_path('app/dompdf');
-        if (! is_dir($tempDir)) {
-            mkdir($tempDir, 0755, true);
-        }
-
-        $options = new Options();
-        $options->set('isRemoteEnabled', false);
-        $options->set('defaultFont', 'DejaVu Sans');
-        $options->set('tempDir', $tempDir);
-        $options->set('fontDir', $tempDir);
-        $options->set('fontCache', $tempDir);
-
         $templateSettings = $invoiceService->activeTemplateSettings($company);
 
         foreach ($docs as $doc) {
             $invoice = $this->resolveInvoiceForEcfDocument($company, $doc);
-            $qrUrl = $doc->qr_url ?: $invoiceService->officialQrUrl($invoice);
-            $qrDataUri = $invoiceService->qrDataUri($qrUrl);
-            $ecfDoc = $doc;
-
-            $html = view('invoices.ri_pdf', compact('invoice', 'ecfDoc', 'qrDataUri', 'templateSettings'))->render();
-
-            $dompdf = new Dompdf($options);
-            $dompdf->loadHtml($html, 'UTF-8');
-            $dompdf->setPaper('letter', 'portrait');
-            $dompdf->render();
-
-            $pdfContent = $dompdf->output();
+            $pdfContent = $invoiceService->renderRiPdf($invoice, $doc, $templateSettings);
             $pdfName = "RI_{$rnc}_{$doc->encf}.pdf";
             $zip->addFromString($pdfName, $pdfContent);
         }
@@ -1025,7 +994,7 @@ class CompanyController extends Controller
     private function resolveInvoiceForEcfDocument(Company $company, EcfDocument $ecfDocument): Invoice
     {
         if ($ecfDocument->invoice) {
-            $ecfDocument->invoice->loadMissing(['company', 'items', 'ecfDocument', 'referencedInvoice', 'template']);
+            $ecfDocument->invoice->loadMissing(['company', 'items', 'ecfDocument', 'referencedInvoice', 'fiscalAuthorization', 'template']);
             return $ecfDocument->invoice;
         }
 
@@ -1094,9 +1063,22 @@ class CompanyController extends Controller
                 'fecha_ncf_modificado' => $ref['FechaNCFModificado'] ?? null,
                 'codigo_modificacion' => $ref['CodigoModificacion'] ?? null,
                 'razon_modificacion' => $ref['RazonModificacion'] ?? null,
+                'fecha_vencimiento_secuencia' => $encabezado['IdDoc']['FechaVencimientoSecuencia'] ?? null,
             ],
         ]);
         $inv->id = $ecfDocument->id;
+
+        if ($ecfDocument->document_type && $ecfDocument->document_type !== 'E32') {
+            $auth = \App\Models\FiscalAuthorization::query()
+                ->where('company_id', $company->id)
+                ->where('document_type', $ecfDocument->document_type)
+                ->orderByDesc('active')
+                ->orderByDesc('valid_until')
+                ->first();
+            if ($auth) {
+                $inv->setRelation('fiscalAuthorization', $auth);
+            }
+        }
 
         $inv->setRelation('company', $company);
         $inv->setRelation('items', $items);
@@ -1105,11 +1087,19 @@ class CompanyController extends Controller
         return $inv;
     }
 
-    public function downloadEcfXml(Company $company, EcfDocument $ecfDocument)
+    public function downloadEcfXml(Company $company, EcfDocument $ecfDocument, MSellerEcfService $mseller)
     {
         abort_if((int) $ecfDocument->company_id !== (int) $company->id, 404);
 
         $xml = (string) ($ecfDocument->signed_xml ?? '');
+        if ($xml === '' && $company->isSellerNetEngine()) {
+            $remote = $mseller->fetchSignedXmlFromEngine($company, (string) $ecfDocument->encf, $ecfDocument->environment);
+            $xml = (string) ($remote['signedXml'] ?? '');
+            if ($xml !== '') {
+                $ecfDocument->update(['signed_xml' => $xml]);
+            }
+        }
+
         if ($xml === '') {
             return back()->withErrors(['mseller' => "El comprobante {$ecfDocument->encf} aún no tiene XML firmado almacenado."]);
         }
@@ -1123,26 +1113,186 @@ class CompanyController extends Controller
         ]);
     }
 
+    public function downloadRemoteEcfXml(Request $request, Company $company, MSellerEcfService $mseller)
+    {
+        $encf = trim((string) $request->query('encf', ''));
+        $env = trim((string) $request->query('env', $company->activeMsellerEnvironment()));
+        if ($encf === '') {
+            return back()->withErrors(['mseller' => 'Indique el e-NCF del XML que desea descargar.']);
+        }
+
+        $remote = $mseller->fetchSignedXmlFromEngine($company, $encf, $env);
+        $xml = (string) ($remote['signedXml'] ?? '');
+        if ($xml === '') {
+            return back()->withErrors(['mseller' => "El comprobante {$encf} no tiene XML firmado disponible en el Motor e-CF."]);
+        }
+
+        $rnc = preg_replace('/\D+/', '', (string) $company->tax_id) ?: 'RNC';
+        $filename = "{$rnc}{$encf}.xml";
+
+        return response($xml, 200, [
+            'Content-Type' => 'application/xml; charset=utf-8',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+        ]);
+    }
+
+    public function syncDocuments(Request $request, Company $company, MSellerEcfService $mseller, AuditService $audit)
+    {
+        $filterEnv = trim((string) $request->input('ecf_env', 'all'));
+        if (! in_array($filterEnv, ['all', 'TesteCF', 'CerteCF', 'eCF'], true)) {
+            $filterEnv = 'all';
+        }
+
+        $res = $mseller->syncDocumentsFromEngine($company, $filterEnv, 150);
+
+        if (! ($res['ok'] ?? false)) {
+            return redirect()
+                ->route('master.companies.show', ['company' => $company, 'tab' => 'mseller', 'ecf_env' => $filterEnv])
+                ->withErrors(['mseller' => 'No se pudieron sincronizar los comprobantes desde el Motor: '.($res['message'] ?? 'Error de conexión')]);
+        }
+
+        $audit->record($request, 'master_synced_ecf_documents', 'companies', $company, [
+            'environment' => $filterEnv,
+            'synced' => $res['synced'] ?? 0,
+            'created' => $res['created'] ?? 0,
+            'updated' => $res['updated'] ?? 0,
+        ]);
+
+        return redirect()
+            ->route('master.companies.show', ['company' => $company, 'tab' => 'mseller', 'ecf_env' => $filterEnv])
+            ->with('status', '✓ '.$res['message']);
+    }
+
     private function showData(Company $company, \App\Services\LicenseService $licenses): array
     {
-        if ($company->isSellerNetEngine() && request()->query('tab') === 'mseller') {
+        $isMsellerTab = request()->query('tab') === 'mseller';
+        $rawEnv = trim((string) request()->query('ecf_env', $company->activeMsellerEnvironment()));
+        $selectedEcfEnv = in_array($rawEnv, ['all', 'TesteCF', 'CerteCF', 'eCF'], true)
+            ? $rawEnv
+            : $company->activeMsellerEnvironment();
+
+        $engineSummary = ['ok' => false, 'kpis' => null, 'items' => [], 'error' => null];
+
+        if ($company->isSellerNetEngine() && $isMsellerTab) {
+            $mseller = app(\App\Services\MSellerEcfService::class);
             try {
-                app(\App\Services\MSellerEcfService::class)->syncCertificateFromEngine($company);
+                $mseller->syncCertificateFromEngine($company);
                 $company->refresh();
             } catch (\Throwable) {
                 // Silencioso si el motor está temporalmente inaccesible
+            }
+
+            try {
+                $engineSummary = $mseller->fetchDocumentsSummaryFromEngine($company, $selectedEcfEnv, 50);
+            } catch (\Throwable $e) {
+                $engineSummary['error'] = $e->getMessage();
             }
         }
 
         $license = $licenses->activeLicenseForCompany((int) $company->id) ?? $company->licenses()->latest()->first();
 
+        $localCounts = [
+            'all' => $company->ecfDocuments()->count(),
+            'eCF' => $company->ecfDocuments()->where('environment', 'eCF')->count(),
+            'CerteCF' => $company->ecfDocuments()->where('environment', 'CerteCF')->count(),
+            'TesteCF' => $company->ecfDocuments()->where('environment', 'TesteCF')->count(),
+        ];
+
+        $scopedLocalQuery = $company->ecfDocuments()
+            ->when($selectedEcfEnv !== 'all', fn ($q) => $q->where('environment', $selectedEcfEnv));
+
         $ecfStats = [
-            'total' => $company->ecfDocuments()->count(),
-            'accepted' => $company->ecfDocuments()->whereIn('status', ['accepted', 'accepted_conditional'])->count(),
-            'pending' => $company->ecfDocuments()->whereIn('status', ['queued', 'sending', 'received'])->count(),
-            'rejected' => $company->ecfDocuments()->whereIn('status', ['rejected', 'error'])->count(),
-            'contingency' => $company->ecfDocuments()->where('is_contingency', true)->count(),
+            'total' => (clone $scopedLocalQuery)->count(),
+            'accepted' => (clone $scopedLocalQuery)->whereIn('status', ['accepted', 'accepted_conditional'])->count(),
+            'pending' => (clone $scopedLocalQuery)->whereIn('status', ['queued', 'sending', 'received'])->count(),
+            'not_found' => (clone $scopedLocalQuery)->where('status', 'not_found')->count(),
+            'rejected' => (clone $scopedLocalQuery)->whereIn('status', ['rejected', 'error'])->count(),
+            'contingency' => (clone $scopedLocalQuery)->where('is_contingency', true)->count(),
             'voided' => (int) $company->ecfSequenceVoids()->sum('total_voided'),
+        ];
+
+        $envCounts = $localCounts;
+        $localDocs = (clone $scopedLocalQuery)->with('invoice')->latest('id')->limit(30)->get();
+        $recentEcfs = $localDocs;
+
+        if (! empty($engineSummary['ok']) && is_array($engineSummary['kpis'] ?? null)) {
+            $k = $engineSummary['kpis'];
+            $envCounts = [
+                'all' => max($localCounts['all'], (int) ($k['total'] ?? 0)),
+                'eCF' => max($localCounts['eCF'], (int) ($k['produccionCount'] ?? 0)),
+                'CerteCF' => max($localCounts['CerteCF'], (int) ($k['certificacionCount'] ?? 0)),
+                'TesteCF' => max($localCounts['TesteCF'], (int) ($k['pruebasCount'] ?? 0)),
+            ];
+
+            $remoteTotal = (int) ($k['filteredTotal'] ?? ($selectedEcfEnv === 'all' ? ($k['total'] ?? 0) : 0));
+            if ($remoteTotal > $ecfStats['total']) {
+                $ecfStats['total'] = $remoteTotal;
+                $ecfStats['accepted'] = (int) ($k['acceptedCount'] ?? $ecfStats['accepted']);
+                $ecfStats['pending'] = (int) ($k['pendingCount'] ?? $ecfStats['pending']);
+                $ecfStats['rejected'] = (int) ($k['rejectedCount'] ?? $ecfStats['rejected']);
+            }
+
+            $existingKeys = $localDocs->map(fn (EcfDocument $d) => $d->environment.'|'.$d->encf)->all();
+            $merged = $localDocs->values()->all();
+
+            foreach ((array) ($engineSummary['items'] ?? []) as $item) {
+                $encf = trim((string) ($item['encf'] ?? ''));
+                $itemEnv = trim((string) ($item['environment'] ?? $selectedEcfEnv));
+                if ($encf === '' || in_array($itemEnv.'|'.$encf, $existingKeys, true)) {
+                    continue;
+                }
+
+                $tipoInt = (int) ($item['tipoEcf'] ?? 0);
+                $docType = $tipoInt > 0
+                    ? 'E'.str_pad((string) $tipoInt, 2, '0', STR_PAD_LEFT)
+                    : substr($encf, 0, 3);
+                $rawStatus = (string) ($item['status'] ?? '');
+                $norm = mb_strtolower($rawStatus);
+                $mapped = str_contains($norm, 'condicional')
+                    ? 'accepted_conditional'
+                    : ((str_contains($norm, 'aceptado') || str_contains($norm, 'válido') || str_contains($norm, 'valido'))
+                        ? 'accepted'
+                        : ((str_contains($norm, 'rechaz') || str_contains($norm, 'error')) ? 'rejected' : 'received'));
+
+                $virtualDoc = new EcfDocument([
+                    'company_id' => $company->id,
+                    'environment' => $itemEnv,
+                    'document_type' => $docType,
+                    'encf' => $encf,
+                    'internal_track_id' => $item['internalTrackId'] ?? null,
+                    'dgii_track_id' => $item['dgiiTrackId'] ?? null,
+                    'security_code' => $item['securityCode'] ?? null,
+                    'qr_url' => $item['qrUrl'] ?? null,
+                    'signed_date' => $item['signedDate'] ?? null,
+                    'status' => $mapped,
+                    'mseller_status' => $rawStatus ?: null,
+                    'last_error' => $item['errorMessage'] ?? null,
+                ]);
+                $virtualDoc->created_at = ! empty($item['createdAt']) ? Carbon::parse($item['createdAt']) : now();
+                $virtualDoc->setAttribute('is_remote_only', true);
+                $virtualDoc->setAttribute('has_remote_xml', (bool) ($item['hasSignedXml'] ?? false));
+                $merged[] = $virtualDoc;
+            }
+
+            $recentEcfs = collect($merged)->take(30)->values();
+        }
+
+        $certSubject = (string) ($company->ecf_certificate_subject ?? '');
+        $preProdChecklist = [
+            'cert_uploaded' => $company->hasActiveCertificate(),
+            'cert_official' => $company->hasActiveCertificate()
+                && ! str_contains(mb_strtolower($certSubject), 'teste')
+                && ! str_contains(mb_strtolower($certSubject), 'prueba'),
+            'prod_api_key' => filled($company->activeMsellerApiKey('eCF')),
+            'active_sequences' => \App\Models\FiscalAuthorization::query()
+                ->where('company_id', $company->id)
+                ->where('active', true)
+                ->whereRaw('used_count < (authorized_to - authorized_from + 1)')
+                ->where(fn ($q) => $q->whereNull('valid_until')->orWhereDate('valid_until', '>=', today()))
+                ->count(),
+            'env_is_prod' => $company->activeMsellerEnvironment() === 'eCF',
+            'cert_stage_prod' => $company->ecf_certification_status === 'production',
+            'engine_online' => ! empty($engineSummary['ok']),
         ];
 
         return [
@@ -1156,8 +1306,46 @@ class CompanyController extends Controller
             'users' => $company->users()->with('roleRelation')->orderBy('name')->get(),
             'stations' => $company->stations()->orderBy('name')->get(),
             'ecfStats' => $ecfStats,
-            'recentEcfs' => $company->ecfDocuments()->with('invoice')->latest('id')->limit(25)->get(),
+            'recentEcfs' => $recentEcfs,
+            'selectedEcfEnv' => $selectedEcfEnv,
+            'envCounts' => $envCounts,
+            'engineSummary' => $engineSummary,
+            'preProdChecklist' => $preProdChecklist,
             'preview' => null,
         ];
+    }
+
+    public function reconcileDgii(Request $request, Company $company, EcfReconciliationService $reconciler, AuditService $audit)
+    {
+        $data = $request->validate([
+            'environment' => ['nullable', 'in:eCF,CerteCF,TesteCF,all'],
+            'batch_size' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'after_id' => ['nullable', 'integer', 'min:0'],
+        ]);
+
+        $env = $data['environment'] ?? 'eCF';
+        $result = $reconciler->reconcileBatch(
+            $company,
+            $env,
+            (int) ($data['batch_size'] ?? 25),
+            ['received', 'queued', 'sending'],
+            (int) ($data['after_id'] ?? 0)
+        );
+
+        $audit->record($request, 'ecf_dgii_reconciled', 'company', $company, [
+            'environment' => $env,
+            'processed' => $result['processed'],
+            'accepted' => $result['accepted'],
+            'accepted_conditional' => $result['accepted_conditional'],
+            'rejected' => $result['rejected'],
+            'not_found' => $result['not_found'],
+            'still_pending' => $result['still_pending'],
+        ]);
+
+        if ($request->expectsJson()) {
+            return response()->json($result);
+        }
+
+        return back()->with('status', "Conciliación DGII ({$env}): {$result['processed']} procesados ({$result['accepted']} aceptados, {$result['not_found']} no encontrados, {$result['rejected']} rechazados).");
     }
 }

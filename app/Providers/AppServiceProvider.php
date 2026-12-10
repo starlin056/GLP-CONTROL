@@ -63,6 +63,7 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(15)->by('mfa-ip|'.$request->ip()),
         ]);
         RateLimiter::for('critical', fn (Request $request) => Limit::perMinute(30)->by($request->user()?->id ?? $request->ip()));
+        RateLimiter::for('backup-batch', fn (Request $request) => Limit::perMinute(300)->by('backup-batch|'.($request->user()?->id ?? $request->ip())));
         RateLimiter::for('admin-authorization', fn (Request $request) => Limit::perMinute(5)->by('admin-authorization|'.($request->user()?->id ?? 'guest').'|'.$request->ip()));
         RateLimiter::for('public-verification', fn (Request $request) => Limit::perMinute(60)->by($request->ip()));
         RateLimiter::for('checkout', function (Request $request) {

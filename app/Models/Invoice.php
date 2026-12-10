@@ -32,11 +32,11 @@ class Invoice extends Model
         'reference_invoice_id', 'modification_code', 'modification_reason', 'indicador_nota_credito',
         'public_token', 'verification_signature', 'document_type', 'ncf', 'sequence', 'issued_at',
         'customer_id', 'customer_name', 'customer_tax_id', 'customer_type', 'customer_tax_profile_id',
-        'customer_address', 'customer_trade_name', 'customer_tax_status',
+        'customer_address', 'customer_email', 'customer_trade_name', 'customer_tax_status',
         'subtotal', 'tax', 'withholding_itbis', 'withholding_isr', 'total',
         'currency', 'foreign_currency', 'exchange_rate', 'payment_condition',
         'additional_ecf_data', 'is_contingency', 'contingency_type', 'replaced_ncf',
-        'status', 'voided_at', 'void_reason',
+        'status', 'voided_at', 'void_reason', 'emailed_at', 'emailed_to',
     ];
 
     protected function casts(): array
@@ -44,6 +44,7 @@ class Invoice extends Model
         return [
             'issued_at' => 'datetime',
             'voided_at' => 'datetime',
+            'emailed_at' => 'datetime',
             'template_snapshot' => 'array',
             'additional_ecf_data' => 'array',
             'indicador_nota_credito' => 'integer',

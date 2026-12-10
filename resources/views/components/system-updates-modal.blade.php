@@ -1,6 +1,4 @@
-@php($announceSystemUpdates = session()->pull('announce_system_updates', false))
-@php($autoOpen = $autoOpen ?? auth()->check())
-<div id="system-updates-modal" data-announce-updates="{{ $announceSystemUpdates ? '1' : '0' }}" data-auto-open="{{ $autoOpen ? '1' : '0' }}" class="fixed inset-0 z-[70] hidden items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm transition-opacity" role="dialog" aria-modal="true" aria-labelledby="system-updates-title">
+<div id="system-updates-modal" class="fixed inset-0 z-[70] hidden items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm transition-opacity" role="dialog" aria-modal="true" aria-labelledby="system-updates-title">
     <div class="relative w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden rounded-3xl bg-white shadow-2xl border border-slate-100">
         <div class="relative bg-gradient-to-r from-slate-900 via-indigo-950 to-blue-900 p-6 text-white shrink-0">
             <div class="flex items-start justify-between gap-4">
@@ -48,8 +46,6 @@
         const closeBtn = document.getElementById('system-updates-close');
         const xCloseBtn = document.getElementById('system-updates-x-close');
         if (!modal) return;
-        const storageKey = 'glp-control-system-updates-revision';
-        const announceOnLogin = modal.dataset.announceUpdates === '1';
         let cachedUpdates = null;
 
         const escapeHtml = (value) => String(value ?? '').replace(/[&<>'"]/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', "'":'&#039;', '"':'&quot;' }[c]));
@@ -130,8 +126,6 @@
         const hideModal = () => {
             modal.classList.add('hidden');
             modal.classList.remove('flex');
-            const stamp = cachedUpdates?.revision || cachedUpdates?.version;
-            if (stamp) localStorage.setItem(storageKey, stamp);
         };
 
         if (closeBtn) closeBtn.addEventListener('click', hideModal);
@@ -171,10 +165,6 @@
             .then((updates) => {
                 if (!updates) return;
                 renderModal(updates);
-                const stamp = updates.revision || updates.version;
-                if (announceOnLogin || (modal.dataset.autoOpen === '1' && localStorage.getItem(storageKey) !== stamp)) {
-                    showModal();
-                }
             })
             .catch(() => {});
     })();

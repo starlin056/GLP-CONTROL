@@ -36,6 +36,13 @@
         <env name="RNC_LOOKUP_ENFORCE_VERIFICATION" value="false"/>
         <env name="MSELLER_ENABLED" value="false"/>
         <env name="ZARELAFACT_ENABLED" value="false"/>
+        <env name="SELLERNET_BASE_URL" value="https://sellernet.test"/>
+        <env name="SELLERNET_EMAIL" value="test@sellernet.test"/>
+        <env name="SELLERNET_PASSWORD" value="test-password"/>
+        <env name="SELLERNET_API_KEY_TESTECF" value="test-key-testecf"/>
+        <env name="SELLERNET_API_KEY_CERTECF" value="test-key-certecf"/>
+        <env name="SELLERNET_API_KEY_ECF" value="test-key-ecf"/>
+        <env name="SELLERNET_WEBHOOK_SECRET" value="whsec_testing_secret"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
     </php>
 </phpunit>

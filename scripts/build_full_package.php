@@ -2,7 +2,7 @@
 
 /**
  * GLP Control - Script de Compilación y Empaquetado Completo para Hostinger
- * Versión: 1.0.0.2
+ * Versión: 1.0.0.3
  */
 
 declare(strict_types=1);
@@ -13,7 +13,7 @@ ini_set('display_errors', '1');
 $appRoot = realpath(__DIR__ . '/..');
 $workspaceRoot = dirname($appRoot);
 $releaseRoot = $workspaceRoot . DIRECTORY_SEPARATOR . 'release';
-$version = '1.0.0.2';
+$version = '1.0.0.3';
 
 $phpBin = 'C:\\xampp\\php\\php.exe';
 $composerPhar = 'C:\\xampp\\php\\composer.phar';

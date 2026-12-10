@@ -165,6 +165,9 @@ class CompanyRncAndCertificateTest extends TestCase
         $user = $this->createOwnerUser();
         $company = $user->company;
         $company->update([
+            'ecf_engine_mode' => 'mseller',
+            'mseller_email' => 'mseller-test@example.com',
+            'mseller_password' => 'secret-pass',
             'mseller_api_key_testecf' => 'test-api-key-xyz',
             'mseller_environment' => 'TesteCF',
         ]);
@@ -173,6 +176,9 @@ class CompanyRncAndCertificateTest extends TestCase
         $uploadedFile = UploadedFile::fake()->createWithContent('certificado_fiscal.p12', $p12Content);
 
         Http::fake([
+            'ecf.api.mseller.app/TesteCF/customer/authentication' => Http::response([
+                'idToken' => 'fake-mseller-token',
+            ], 200),
             'ecf.api.mseller.app/TesteCF/customer/certificate' => Http::response([
                 'success' => true,
                 'message' => 'Certificate installed successfully',
@@ -189,6 +195,8 @@ class CompanyRncAndCertificateTest extends TestCase
         $response->assertRedirect(route('company.index', ['tab' => 'ecf']));
         $response->assertSessionHas('status');
 
+        Http::assertSent(fn ($request) => $request->url() === 'https://ecf.api.mseller.app/TesteCF/customer/certificate');
+
         $company->refresh();
         $this->assertTrue($company->hasActiveCertificate());
         $this->assertNotNull($company->ecf_certificate_uploaded_at);
@@ -202,6 +210,9 @@ class CompanyRncAndCertificateTest extends TestCase
         $clientUser = $this->createOwnerUser();
         $company = $clientUser->company;
         $company->update([
+            'ecf_engine_mode' => 'mseller',
+            'mseller_email' => 'mseller-subaccount@example.com',
+            'mseller_password' => 'secret-pass',
             'mseller_api_key_certecf' => 'certecf-key-123',
             'mseller_environment' => 'CerteCF',
         ]);
@@ -217,6 +228,9 @@ class CompanyRncAndCertificateTest extends TestCase
         $uploadedFile = UploadedFile::fake()->createWithContent('master_cert.p12', $p12Content);
 
         Http::fake([
+            'ecf.api.mseller.app/CerteCF/customer/authentication' => Http::response([
+                'idToken' => 'fake-mseller-certecf-token',
+            ], 200),
             'ecf.api.mseller.app/CerteCF/customer/certificate' => Http::response([
                 'success' => true,
                 'message' => 'Installed by partner master',
@@ -231,6 +245,8 @@ class CompanyRncAndCertificateTest extends TestCase
 
         $response->assertRedirect(route('master.companies.show', [$company, 'tab' => 'mseller']));
         $response->assertSessionHas('status');
+
+        Http::assertSent(fn ($request) => $request->url() === 'https://ecf.api.mseller.app/CerteCF/customer/certificate');
 
         $company->refresh();
         $this->assertTrue($company->hasActiveCertificate());

@@ -48,24 +48,33 @@ class MSellerWebhookController extends Controller
             return response()->json(['error' => 'Signature verification failed'], 401);
         }
 
-        // Evento de prueba desde el panel de MSeller (ignorado para documentos reales, responde 200 OK)
+        // Evento de prueba desde el panel de MSeller o Portal e-CF SellerNet (ignorado para documentos reales, responde 200 OK)
+        $eventHeader = strtoupper(trim((string) $request->header('X-Ecf-Event', '')));
+        $eventPayload = strtoupper(trim((string) ($payload['eventType'] ?? $payload['event'] ?? '')));
         $isTestEvent = filter_var($request->header('X-Ecf-Test', false), FILTER_VALIDATE_BOOLEAN)
             || filter_var($payload['test'] ?? false, FILTER_VALIDATE_BOOLEAN)
             || filter_var(($payload['data'] ?? [])['test'] ?? false, FILTER_VALIDATE_BOOLEAN)
             || filter_var($payload['is_test'] ?? false, FILTER_VALIDATE_BOOLEAN)
-            || str_starts_with(strtoupper((string) ($payload['eventType'] ?? $payload['event'] ?? '')), 'TEST');
+            || $eventHeader === 'WEBHOOK_PING_TEST'
+            || $eventPayload === 'WEBHOOK_PING_TEST'
+            || str_starts_with($eventPayload, 'TEST')
+            || str_ends_with($eventPayload, '_TEST');
 
         if ($isTestEvent) {
             \Illuminate\Support\Facades\Log::info('MSeller Webhook [TEST EVENT IGNORED]: Evento de prueba recibido e ignorado correctamente.', [
-                'event' => $payload['eventType'] ?? $payload['event'] ?? 'TEST',
+                'event' => $eventPayload ?: ($eventHeader ?: 'TEST'),
                 'deliveryId' => $request->header('X-Ecf-Delivery-Id'),
+                'company_id' => $company instanceof Company ? $company->id : null,
                 'eNCF' => $payload['eNCF'] ?? $payload['encf'] ?? null,
             ]);
 
             return response()->json([
+                'ok' => true,
                 'received' => true,
                 'test' => true,
-                'message' => 'Test event received and ignored in production environment.',
+                'event' => $eventPayload ?: ($eventHeader ?: 'TEST'),
+                'company_id' => $company instanceof Company ? $company->id : null,
+                'message' => 'Test event received and acknowledged cleanly.',
             ], 200);
         }
 
@@ -235,10 +244,17 @@ class MSellerWebhookController extends Controller
             }
         }
 
-        // 3. Fallback a secreto global en .env si está definido
-        $globalSecret = (string) config('services.mseller.webhook_secret', '');
-        if ($globalSecret !== '' && $this->verifyHash($signedMessage, $globalSecret, $providedHash)) {
-            return $allWithSecrets->first() ?: Company::first();
+        // 3. Fallback a secretos globales explícitos en .env (MSELLER_WEBHOOK_SECRET o SELLERNET_WEBHOOK_SECRET)
+        $globalSecrets = array_filter(array_unique([
+            trim((string) config('services.mseller.webhook_secret', '')),
+            trim((string) config('services.sellernet.env_webhook_secret', '')),
+            app()->environment(['local', 'testing']) ? trim((string) config('services.sellernet.webhook_secret', '')) : '',
+        ]), fn (string $s) => $s !== '');
+
+        foreach ($globalSecrets as $globalSecret) {
+            if ($this->verifyHash($signedMessage, $globalSecret, $providedHash)) {
+                return $allWithSecrets->first() ?: Company::first();
+            }
         }
 
         return false;

@@ -15,6 +15,7 @@ return [
             ['label' => 'Proveedores', 'route' => 'suppliers.index', 'icon' => 'supplier', 'active' => ['suppliers.*'], 'permission' => 'suppliers.view'],
             ['label' => 'Turnos y caja', 'route' => 'cash.index', 'icon' => 'cash', 'active' => ['cash.*'], 'permission' => 'cash.view'],
             ['label' => 'Control de facturas', 'route' => 'invoice-control.index', 'icon' => 'invoice-control', 'active' => ['invoice-control.*'], 'permission' => 'invoice_control.view'],
+            ['label' => 'Exportar facturas', 'route' => 'invoice-exports.index', 'icon' => 'download', 'active' => ['invoice-exports.*'], 'permission' => 'reports.view'],
             ['label' => 'Cuentas por cobrar', 'route' => 'receivables.index', 'icon' => 'cash', 'active' => ['receivables.*'], 'permission' => 'receivables.view'],
             ['label' => 'Reportes', 'route' => 'reports.index', 'icon' => 'report', 'active' => ['reports.*'], 'permission' => 'reports.view'],
             ['label' => 'Mantenimiento', 'route' => 'maintenance.index', 'icon' => 'maintenance', 'active' => ['maintenance.*'], 'permission' => 'maintenance.view'],

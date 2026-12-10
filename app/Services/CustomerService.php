@@ -45,23 +45,27 @@ class CustomerService
                 throw ValidationException::withMessages(['primary_station_id' => 'La sucursal no pertenece a la empresa.']);
             }
 
+            $preserveOr = static fn (string $key, mixed $fallback = null): mixed => array_key_exists($key, $data)
+                ? ($data[$key] !== '' ? $data[$key] : null)
+                : $fallback;
+
             $payload = [
                 'company_id' => $actor->company_id,
-                'primary_station_id' => $stationId,
+                'primary_station_id' => array_key_exists('primary_station_id', $data) ? $stationId : $customer?->primary_station_id,
                 'customer_tax_profile_id' => $profile?->id ?? $customer?->customer_tax_profile_id,
-                'type' => $data['type'] ?? 'business',
+                'type' => $data['type'] ?? $customer?->type ?? 'business',
                 'legal_name' => trim($data['legal_name']),
-                'trade_name' => $data['trade_name'] ?? null,
+                'trade_name' => $preserveOr('trade_name', $customer?->trade_name),
                 'tax_id' => $taxId,
-                'email' => $data['email'] ?? null,
-                'phone' => $data['phone'] ?? null,
-                'address' => $data['address'] ?? null,
-                'province' => $data['province'] ?? null,
-                'municipality' => $data['municipality'] ?? null,
-                'segment' => $data['segment'] ?? null,
-                'notes' => $data['notes'] ?? null,
-                'active' => (bool) ($data['active'] ?? true),
-                'blocked' => (bool) ($data['blocked'] ?? false),
+                'email' => $preserveOr('email', $customer?->email),
+                'phone' => $preserveOr('phone', $customer?->phone),
+                'address' => $preserveOr('address', $customer?->address),
+                'province' => $preserveOr('province', $customer?->province),
+                'municipality' => $preserveOr('municipality', $customer?->municipality),
+                'segment' => $preserveOr('segment', $customer?->segment),
+                'notes' => $preserveOr('notes', $customer?->notes),
+                'active' => array_key_exists('active', $data) ? (bool) $data['active'] : ($customer?->active ?? true),
+                'blocked' => array_key_exists('blocked', $data) ? (bool) $data['blocked'] : ($customer?->blocked ?? false),
             ];
 
             $customer ? $customer->update($payload) : $customer = Customer::create($payload);

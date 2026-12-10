@@ -15,6 +15,7 @@ use App\Http\Controllers\QuoteController;
 use App\Http\Controllers\ReceivableController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DispenserController;
+use App\Http\Controllers\FiscalBackupController;
 use App\Http\Controllers\InventoryController;
 use App\Http\Controllers\CommercialInquiryController;
 use App\Http\Controllers\LandingController;
@@ -22,6 +23,7 @@ use App\Http\Controllers\LegalController;
 use App\Http\Controllers\SitemapController;
 use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\InvoiceControlController;
+use App\Http\Controllers\InvoiceExportController;
 use App\Http\Controllers\GlobalSearchController;
 use App\Http\Controllers\LicensePaymentController;
 use App\Http\Controllers\MSellerWebhookController;
@@ -66,6 +68,8 @@ Route::get('/renovar-licencia/{company}/{user}', [LicensePaymentController::clas
 Route::post('/renovar-licencia/{company}/{user}', [LicensePaymentController::class, 'processRenewalTransfer'])->middleware(['signed', 'throttle:checkout'])->name('license.renew.expired.submit');
 Route::post('/renovar-licencia/{company}/{user}/paypal/order', [PayPalCheckoutController::class, 'createExpiredRenewalOrder'])->middleware(['signed', 'throttle:checkout'])->name('license.renew.expired.paypal.order');
 Route::post('/renovar-licencia/{company}/{user}/paypal/capture', [PayPalCheckoutController::class, 'captureExpiredRenewal'])->middleware(['signed', 'throttle:checkout'])->name('license.renew.expired.paypal.capture');
+Route::get('/respaldos-fiscales/descargar/{company}/{file}', [FiscalBackupController::class, 'signedDownload'])->where('company', '[0-9]+')->where('file', '[A-Za-z0-9._-]+')->middleware(['signed', 'throttle:60,1'])->name('backups.signed-download');
+Route::get('/exportar-facturas/descargar/{company}/{file}', [InvoiceExportController::class, 'publicSignedDownload'])->where('company', '[0-9]+')->where('file', '[A-Za-z0-9._-]+')->middleware(['signed', 'throttle:60,1'])->name('invoice-exports.public-download');
 
 Route::middleware('throttle:public-verification')->group(function () {
     Route::get('/verify/invoice/{invoice:public_token}', [InvoiceController::class, 'verify'])->name('invoices.verify');
@@ -120,6 +124,12 @@ Route::middleware('auth')->group(function () {
                 Route::post('/companies/{company}/mseller/test-invoice', [MasterCompanyController::class, 'testInvoice'])->middleware('throttle:critical')->name('companies.mseller.test-invoice');
                 Route::post('/companies/{company}/mseller/certificate', [MasterCompanyController::class, 'uploadCertificate'])->middleware('throttle:critical')->name('companies.mseller.certificate.upload');
                 Route::post('/companies/{company}/mseller/certificate-sync', [MasterCompanyController::class, 'syncCertificate'])->middleware('throttle:critical')->name('companies.mseller.certificate.sync');
+                Route::post('/companies/{company}/mseller/sync-documents', [MasterCompanyController::class, 'syncDocuments'])->middleware('throttle:critical')->name('companies.mseller.sync-documents');
+                Route::post('/companies/{company}/ecf/reconcile', [MasterCompanyController::class, 'reconcileDgii'])->middleware('throttle:critical')->name('companies.ecf.reconcile');
+                Route::post('/companies/{company}/backups/prepare', [FiscalBackupController::class, 'prepareMasterBackup'])->middleware('throttle:backup-batch')->name('companies.backups.prepare');
+                Route::post('/companies/{company}/backups/download', [FiscalBackupController::class, 'downloadMasterBackup'])->middleware('throttle:critical')->name('companies.backups.download');
+                Route::post('/companies/{company}/backups/email', [FiscalBackupController::class, 'emailMasterBackup'])->middleware('throttle:critical')->name('companies.backups.email');
+                Route::get('/companies/{company}/ecf/remote-xml', [MasterCompanyController::class, 'downloadRemoteEcfXml'])->name('companies.ecf.remote-xml');
                 Route::get('/licenses', [MasterLicenseController::class, 'index'])->name('licenses.index');
                 Route::post('/licenses', [MasterLicenseController::class, 'store'])->middleware('throttle:critical')->name('licenses.store');
                 Route::put('/licenses/{license}', [MasterLicenseController::class, 'update'])->middleware('throttle:critical')->name('licenses.update');
@@ -188,6 +198,10 @@ Route::middleware('auth')->group(function () {
                 Route::post('/company/ecf/mseller/test', [CompanyController::class, 'testMsellerConnection'])->middleware('can:company.fiscal_manage')->name('company.ecf.mseller.test');
                 Route::post('/company/ecf/mseller/test-invoice', [CompanyController::class, 'sendMsellerTestInvoice'])->middleware(['can:company.fiscal_manage', 'throttle:critical'])->name('company.ecf.mseller.test-invoice');
                 Route::post('/company/ecf/mseller/sync', [CompanyController::class, 'syncMsellerPending'])->middleware(['can:company.fiscal_manage', 'throttle:critical'])->name('company.ecf.mseller.sync');
+                Route::post('/company/ecf/reconcile', [CompanyController::class, 'reconcileDgii'])->middleware(['can:company.fiscal_manage', 'throttle:critical'])->name('company.ecf.reconcile');
+                Route::post('/company/backups/prepare', [FiscalBackupController::class, 'prepareCompanyBackup'])->middleware('throttle:backup-batch')->name('company.backups.prepare');
+                Route::post('/company/backups/download', [FiscalBackupController::class, 'downloadCompanyBackup'])->middleware('throttle:critical')->name('company.backups.download');
+                Route::post('/company/backups/email', [FiscalBackupController::class, 'emailCompanyBackup'])->middleware('throttle:critical')->name('company.backups.email');
                 Route::put('/company/ecf/contingency', [CompanyController::class, 'updateContingencyMode'])->middleware(['can:company.fiscal_manage', 'throttle:critical'])->name('company.ecf.contingency');
 
                 Route::get('/inventory', [InventoryController::class, 'index'])->middleware('can:inventory.view')->name('inventory.index');
@@ -196,6 +210,7 @@ Route::middleware('auth')->group(function () {
                 Route::put('/inventory/tank/settings', [InventoryController::class, 'updateTankSettings'])->middleware(['can:inventory.settings_update', 'throttle:critical'])->name('inventory.tank.settings.update');
                 Route::post('/inventory/readings', [InventoryController::class, 'storeReading'])->middleware(['can:inventory.reading_create', 'throttle:critical'])->name('inventory.readings.store');
                 Route::post('/inventory/purchases', [InventoryController::class, 'storePurchase'])->middleware(['can:purchases.create', 'throttle:critical'])->name('inventory.purchases.store');
+                Route::put('/inventory/purchases/{purchase}', [InventoryController::class, 'updatePurchase'])->middleware(['can:purchases.create', 'throttle:critical'])->name('inventory.purchases.update');
                 Route::post('/inventory/adjustments', [InventoryController::class, 'storeAdjustment'])->middleware(['can:inventory.adjustment_create', 'throttle:critical'])->name('inventory.adjustments.store');
                 Route::post('/inventory/purchases/{purchase}/documents', [InventoryController::class, 'uploadPurchaseDocument'])->middleware(['can:purchases.documents', 'throttle:critical'])->name('inventory.purchases.documents.store');
                 Route::get('/inventory/purchases/{purchase}/documents/{document}', [InventoryController::class, 'showPurchaseDocument'])->middleware('can:purchases.view')->name('inventory.purchases.documents.show');
@@ -206,6 +221,7 @@ Route::middleware('auth')->group(function () {
                 Route::get('/sales/customer-rnc', [SalesController::class, 'lookupCustomer'])->middleware(['can:sales.view', 'throttle:rnc-lookup'])->name('sales.customer-rnc');
                 Route::post('/sales', [SalesController::class, 'store'])->middleware(['can:sales.create', 'throttle:critical'])->name('sales.store');
                 Route::get('/sales/{sale}', [SalesController::class, 'show'])->middleware('can:sales.view')->name('sales.show');
+                Route::post('/sales/{sale}/sync-ecf', [SalesController::class, 'syncEcf'])->middleware(['can:sales.view', 'throttle:critical'])->name('sales.sync-ecf');
                 Route::post('/sales/{sale}/void-request', [SalesController::class, 'requestVoid'])->middleware(['can:sales.void_request', 'throttle:critical'])->name('sales.void-request');
                 Route::post('/sales/{sale}/void', [SalesController::class, 'void'])->middleware(['can:sales.void_request', 'throttle:admin-authorization'])->name('sales.void');
 
@@ -258,6 +274,21 @@ Route::middleware('auth')->group(function () {
                 Route::post('/invoice-control/ecf/administrative', [InvoiceControlController::class, 'storeAdministrativeEcf'])->middleware(['can:invoice_control.authorize', 'throttle:critical'])->name('invoice-control.ecf.store');
                 Route::post('/invoice-control/ecf/void-sequences', [InvoiceControlController::class, 'voidUnusedSequences'])->middleware(['can:invoice_control.authorize', 'throttle:admin-authorization'])->name('invoice-control.ecf.void-sequences');
                 Route::get('/invoices/{invoice}/print', [InvoiceController::class, 'showPrint'])->middleware('can:invoice_control.view')->name('invoices.print');
+                Route::get('/invoices/{invoice}/pdf', [InvoiceController::class, 'downloadPdf'])->name('invoices.pdf');
+                Route::post('/invoices/{invoice}/email', [InvoiceController::class, 'sendEmail'])->middleware('throttle:critical')->name('invoices.email');
+
+                Route::get('/exportar-facturas', [InvoiceExportController::class, 'index'])->name('invoice-exports.index');
+                Route::post('/exportar-facturas/preparar', [InvoiceExportController::class, 'prepare'])->middleware('throttle:backup-batch')->name('invoice-exports.prepare');
+                Route::post('/exportar-facturas/zip', [InvoiceExportController::class, 'downloadZip'])->middleware('throttle:critical')->name('invoice-exports.zip');
+                Route::post('/exportar-facturas/pdf', [InvoiceExportController::class, 'downloadPdf'])->middleware('throttle:critical')->name('invoice-exports.pdf');
+                Route::post('/exportar-facturas/excel', [InvoiceExportController::class, 'downloadExcel'])->middleware('throttle:critical')->name('invoice-exports.excel');
+                Route::post('/exportar-facturas/correo', [InvoiceExportController::class, 'sendEmail'])->middleware('throttle:critical')->name('invoice-exports.email');
+                Route::post('/exportar-facturas/correo-prueba', [InvoiceExportController::class, 'sendTestEmail'])->middleware('throttle:critical')->name('invoice-exports.email-test');
+                Route::get('/exportar-facturas/archivo/{company}/{file}', [InvoiceExportController::class, 'signedDownload'])
+                    ->where('company', '[0-9]+')
+                    ->where('file', '[A-Za-z0-9._-]+')
+                    ->middleware(['signed', 'throttle:60,1'])
+                    ->name('invoice-exports.file');
 
                 Route::get('/maintenance', [MaintenanceController::class, 'index'])->middleware('can:maintenance.view')->name('maintenance.index');
                 Route::post('/maintenance', [MaintenanceController::class, 'store'])->middleware(['can:maintenance.manage', 'throttle:critical'])->name('maintenance.store');

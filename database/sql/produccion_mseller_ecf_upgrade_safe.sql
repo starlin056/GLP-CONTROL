@@ -75,6 +75,8 @@ ALTER TABLE `companies`
     ADD COLUMN IF NOT EXISTS `contingency_notes` varchar(500) DEFAULT NULL AFTER `contingency_started_at`,
     ADD COLUMN IF NOT EXISTS `municipio_code` varchar(10) DEFAULT NULL AFTER `address`,
     ADD COLUMN IF NOT EXISTS `provincia_code` varchar(10) DEFAULT NULL AFTER `municipio_code`,
+    ADD COLUMN IF NOT EXISTS `ecf_engine_mode` varchar(30) NOT NULL DEFAULT 'sellernet' AFTER `mseller_environment`,
+    ADD COLUMN IF NOT EXISTS `ecf_custom_base_url` varchar(255) DEFAULT NULL AFTER `ecf_engine_mode`,
     ADD UNIQUE INDEX IF NOT EXISTS `companies_external_tenant_id_unique` (`external_tenant_id`);
 
 -- -------------------------------------------------------------------------------------
@@ -562,6 +564,7 @@ ALTER TABLE `invoices`
     ADD INDEX IF NOT EXISTS `invoices_reference_invoice_id_foreign` (`reference_invoice_id`);
 
 ALTER TABLE `ecf_documents`
+    MODIFY COLUMN `invoice_id` bigint(20) UNSIGNED DEFAULT NULL,
     ADD COLUMN IF NOT EXISTS `company_id` bigint(20) UNSIGNED DEFAULT NULL AFTER `id`,
     ADD COLUMN IF NOT EXISTS `cash_shift_id` bigint(20) UNSIGNED DEFAULT NULL AFTER `sale_id`,
     ADD COLUMN IF NOT EXISTS `issued_by` bigint(20) UNSIGNED DEFAULT NULL AFTER `cash_shift_id`,
@@ -737,6 +740,8 @@ FROM (
     UNION ALL SELECT '2026_10_27_000010_create_entitlements_and_commercial_documents'
     UNION ALL SELECT '2026_10_28_000001_add_mseller_multitenant_and_dgii_ecf_support'
     UNION ALL SELECT '2026_10_28_000002_add_tax_verification_and_certificate_metadata_to_companies_table'
+    UNION ALL SELECT '2026_11_08_000001_add_ecf_engine_fields_to_companies_table'
+    UNION ALL SELECT '2026_11_08_000002_make_invoice_id_nullable_on_ecf_documents_table'
 ) m
 WHERE NOT EXISTS (
     SELECT 1 FROM `migrations` existing WHERE existing.`migration` = m.`migration_name`

@@ -23,4 +23,5 @@
 
 @include('purchases.partials.form')
 @include('purchases.partials.list')
+@include('purchases.partials.edit-modal')
 @endsection

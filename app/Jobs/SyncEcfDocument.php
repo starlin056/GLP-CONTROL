@@ -21,12 +21,12 @@ class SyncEcfDocument implements ShouldQueue
     public int $tries = 4;
     public array $backoff = [30, 90, 180, 300];
 
-    public function __construct(public int $ecfDocumentId) {}
+    public function __construct(public int $ecfDocumentId, public bool $force = false) {}
 
     public function handle(MSellerEcfService $mseller, ZarelaFactEcfService $zarelaFact): void
     {
         $ecf = EcfDocument::with(['company', 'sale.station.company', 'invoice.company'])->find($this->ecfDocumentId);
-        if (! $ecf || $ecf->isFinalStatus()) {
+        if (! $ecf || (! $this->force && $ecf->isFinalStatus())) {
             return;
         }
 
@@ -78,13 +78,15 @@ class SyncEcfDocument implements ShouldQueue
         if (in_array($mapped['status'], ['accepted', 'accepted_conditional'], true)) {
             $updates['status'] = $mapped['status'];
             $updates['accepted_at'] = $ecf->accepted_at ?: now();
-            $updates['last_error'] = null;
+            $updates['last_error'] = $mapped['status'] === 'accepted_conditional'
+                ? EcfDocument::formatResponseDiagnostics($result)
+                : null;
             $updates['is_contingency'] = false;
         } elseif ($mapped['status'] === 'rejected' || $mapped['status'] === 'error') {
             $updates['status'] = $mapped['status'];
             $updates['rejected_at'] = now();
-            $updates['last_error'] = (string) ($result['message'] ?? $result['error'] ?? 'El proveedor o la DGII rechazó el e-CF.');
-        } elseif ($this->attempts() < $this->tries) {
+            $updates['last_error'] = EcfDocument::formatResponseDiagnostics($result) ?? 'El proveedor o la DGII rechazó el e-CF.';
+        } elseif (! $this->force && $this->attempts() < $this->tries) {
             $ecf->update($updates);
             $delay = $this->backoff[$this->attempts() - 1] ?? 60;
             $this->release($delay);

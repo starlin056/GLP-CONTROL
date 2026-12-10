@@ -4,12 +4,15 @@
     <meta charset="utf-8">
     <title>RI {{ $invoice->ncf }}</title>
     @php
+        $invoiceService = app(\App\Services\InvoiceService::class);
         $company = $invoice->company;
-        $ecfDoc = $invoice->ecfDocument;
+        $ecfDoc = $ecfDoc ?? $invoice->ecfDocument;
         $is80mm = ($templateSettings['paper_size'] ?? 'LETTER') === 'LASER_80MM';
         $primaryColor = $templateSettings['primary_color'] ?? '#0f172a';
         $accentColor = $templateSettings['accent_color'] ?? '#0284c7';
-        $documentLabel = \App\Models\Invoice::DGII_ECF_TYPES[$invoice->document_type] ?? 'Comprobante Fiscal Electrónico';
+        $documentLabel = $documentLabel ?? $invoiceService->documentLabel($invoice);
+        $ncfPrefix = $ncfPrefix ?? $invoiceService->ncfPrefix($invoice);
+        $expirationDate = $expirationDate ?? $invoiceService->formattedFiscalExpirationDate($invoice);
 
         $rawSigned = $ecfDoc?->signed_date;
         $formattedSigned = '—';
@@ -58,7 +61,7 @@
     <style>
         @page { margin: {{ $is80mm ? '3mm' : '10mm' }}; }
         * { box-sizing: border-box; }
-        body { margin: 0; color: #111827; font-family: DejaVu Sans, sans-serif; font-size: {{ $is80mm ? '8pt' : '9.5pt' }}; line-height: 1.3; }
+        body { margin: 0; color: #111827; font-family: Helvetica, Arial, sans-serif; font-size: {{ $is80mm ? '8pt' : '9.5pt' }}; line-height: 1.3; }
         h1, h2, h3, p { margin: 0; }
         .header { width: 100%; border-bottom: 2px solid {{ $primaryColor }}; padding-bottom: 8px; margin-bottom: 10px; }
         .company-legal { font-size: {{ $is80mm ? '11pt' : '14pt' }}; font-weight: bold; color: {{ $primaryColor }}; }
@@ -67,7 +70,7 @@
         .meta-table { width: 100%; border-collapse: collapse; }
         .meta-table td { padding: 2px 4px; vertical-align: top; }
         .doc-title-box { background: {{ $primaryColor }}; color: #ffffff; padding: 6px 8px; text-align: right; border-radius: 4px; }
-        .doc-ncf { font-size: {{ $is80mm ? '10pt' : '13pt' }}; font-weight: bold; font-family: DejaVu Sans Mono, monospace; }
+        .doc-ncf { font-size: {{ $is80mm ? '10pt' : '13pt' }}; font-weight: bold; font-family: Courier, monospace; }
         .ref-box { width: 100%; margin-bottom: 10px; border: 1px solid #93c5fd; background: #eff6ff; padding: 6px 8px; border-radius: 4px; font-size: 0.9em; }
         table.items { width: 100%; border-collapse: collapse; margin-top: 8px; margin-bottom: 8px; }
         table.items th { border-bottom: 2px solid {{ $accentColor }}; background: #f1f5f9; color: {{ $primaryColor }}; text-align: left; padding: 5px 4px; font-size: 0.85em; text-transform: uppercase; }
@@ -78,8 +81,8 @@
         .totals-table td { padding: 2px 4px; }
         .total-row td { border-top: 2px solid {{ $primaryColor }}; font-weight: bold; font-size: 1.1em; color: {{ $primaryColor }}; padding-top: 4px; }
         .qr-section { width: 100%; text-align: center; margin-top: 14px; border-top: 1px solid #cbd5e1; padding-top: 10px; }
-        .qr-img { height: 95px; width: 95px; margin: 0 auto; display: block; }
-        .qr-caption { font-family: DejaVu Sans Mono, monospace; font-size: 8.5pt; margin-top: 4px; line-height: 1.4; color: #0f172a; }
+        .qr-img { height: 112px; width: 112px; margin: 0 auto; display: block; background: #ffffff; padding: 3px; }
+        .qr-caption { font-family: Courier, monospace; font-size: 8.5pt; margin-top: 4px; line-height: 1.4; color: #0f172a; }
         .footer-note { font-size: 7.5pt; color: #64748b; margin-top: 8px; text-align: center; }
     </style>
 </head>
@@ -101,7 +104,10 @@
                 <td style="vertical-align: top; width: 38%; text-align: right;">
                     <div class="doc-title-box">
                         <div style="font-size: 0.85em; text-transform: uppercase;">{{ $documentLabel }}</div>
-                        <div class="doc-ncf">e-NCF: {{ $invoice->ncf }}</div>
+                        <div class="doc-ncf">{{ $ncfPrefix }}: {{ $invoice->ncf }}</div>
+                        @if($expirationDate)
+                            <div style="font-size: 0.8em; font-weight: bold; margin-top: 2px;">Fecha Vencimiento: {{ $expirationDate }}</div>
+                        @endif
                         <div style="font-size: 0.8em; margin-top: 2px;">Emisión: {{ $invoice->issued_at->format('d/m/Y H:i:s') }}</div>
                     </div>
                 </td>
@@ -125,7 +131,7 @@
     @if($hasRef && $refNcf)
         <div class="ref-box">
             <b>Comprobante Modificado / Afectado (Norma DGII):</b><br>
-            e-NCF: <span style="font-family: DejaVu Sans Mono, monospace; font-weight: bold;">{{ $refNcf }}</span> ·
+            e-NCF: <span style="font-family: Courier, monospace; font-weight: bold;">{{ $refNcf }}</span> ·
             Fecha: {{ $refDate }} ·
             Código: {{ $modificationLabels[$refCode] ?? $refCode }}<br>
             <b>Motivo:</b> {{ $refReason }}

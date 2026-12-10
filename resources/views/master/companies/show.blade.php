@@ -176,7 +176,7 @@
                         </div>
 
                         {{-- Desplegable para configurar API Keys y Webhook Secret propios de esta empresa --}}
-                        <details class="rounded-xl border border-emerald-200 bg-white p-3 text-xs" @if($company->mseller_api_key_testecf || $company->mseller_api_key_certecf || $company->mseller_api_key_ecf) open @endif>
+                        <details class="rounded-xl border border-emerald-200 bg-white p-3 text-xs" @if($company->mseller_api_key_testecf || $company->mseller_api_key_certecf || $company->mseller_api_key_ecf || $company->mseller_webhook_secret) open @endif>
                             <summary class="font-bold text-emerald-900 cursor-pointer flex items-center justify-between">
                                 <span>🔑 Credenciales API y Secretos Webhook de SellerNet (Opcional)</span>
                                 <span class="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 font-semibold">Ver / Personalizar</span>
@@ -486,10 +486,59 @@
             {{-- Datos de referencia de proveedores soportados (Oculto para no recargar la pantalla) --}}
             <div class="hidden" aria-hidden="true">IT SOLUCLICK SRL 130862346</div>
 
+            {{-- Verificación Pre-Producción DGII (Resumen para paso a Producción) --}}
+            @php($chk = $preProdChecklist ?? [])
+            <div class="rounded-2xl border border-slate-200 bg-slate-50/80 p-4 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <p class="text-[11px] font-bold uppercase tracking-wider text-slate-600">Checklist Pre-Producción DGII (Ley 32-23)</p>
+                        <p class="text-xs text-slate-500">Verifique estos requisitos antes de cambiar el ambiente a <b>Producción (eCF)</b> y emitir facturas reales en POS.</p>
+                    </div>
+                    @if($isSellerNet)
+                        <span class="rounded-full px-2.5 py-1 text-[11px] font-bold {{ !empty($chk['engine_online']) ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800' }}">
+                            {{ !empty($chk['engine_online']) ? '● Motor sincronizable en línea' : '⚠ Motor sin endpoint /resumen actualizado' }}
+                        </span>
+                    @endif
+                </div>
+                <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-5 text-xs">
+                    <div class="rounded-xl border bg-white p-2.5 {{ !empty($chk['cert_official']) ? 'border-emerald-300' : (!empty($chk['cert_uploaded']) ? 'border-amber-300' : 'border-red-200') }}">
+                        <span class="block text-[10px] font-bold uppercase text-slate-400">1. Certificado .p12</span>
+                        <b class="{{ !empty($chk['cert_official']) ? 'text-emerald-700' : 'text-amber-700' }}">
+                            {{ !empty($chk['cert_official']) ? '✓ Oficial Activo' : (!empty($chk['cert_uploaded']) ? '⚠ De prueba / revisar' : '✕ Falta .p12') }}
+                        </b>
+                    </div>
+                    <div class="rounded-xl border bg-white p-2.5 {{ !empty($chk['prod_api_key']) ? 'border-emerald-300' : 'border-amber-300' }}">
+                        <span class="block text-[10px] font-bold uppercase text-slate-400">2. API Key eCF (Prod)</span>
+                        <b class="{{ !empty($chk['prod_api_key']) ? 'text-emerald-700' : 'text-amber-700' }}">
+                            {{ !empty($chk['prod_api_key']) ? '✓ Configurada' : '✕ Falta API Key eCF' }}
+                        </b>
+                    </div>
+                    <div class="rounded-xl border bg-white p-2.5 {{ ((int) ($chk['active_sequences'] ?? 0)) > 0 ? 'border-emerald-300' : 'border-red-200' }}">
+                        <span class="block text-[10px] font-bold uppercase text-slate-400">3. Secuencias e-NCF</span>
+                        <b class="{{ ((int) ($chk['active_sequences'] ?? 0)) > 0 ? 'text-emerald-700' : 'text-red-700' }}">
+                            {{ ((int) ($chk['active_sequences'] ?? 0)) > 0 ? '✓ '.$chk['active_sequences'].' rango(s) vigentes' : '✕ Sin rangos activos' }}
+                        </b>
+                    </div>
+                    <div class="rounded-xl border bg-white p-2.5 {{ !empty($chk['env_is_prod']) ? 'border-emerald-300' : 'border-blue-200' }}">
+                        <span class="block text-[10px] font-bold uppercase text-slate-400">4. Entorno Activo</span>
+                        <b class="{{ !empty($chk['env_is_prod']) ? 'text-emerald-700' : 'text-blue-800' }}">
+                            {{ $company->activeMsellerEnvironment() }}
+                        </b>
+                    </div>
+                    <div class="rounded-xl border bg-white p-2.5 {{ !empty($chk['cert_stage_prod']) ? 'border-emerald-300' : 'border-amber-300' }}">
+                        <span class="block text-[10px] font-bold uppercase text-slate-400">5. Etapa OFV DGII</span>
+                        <b class="{{ !empty($chk['cert_stage_prod']) ? 'text-emerald-700' : 'text-amber-700' }}">
+                            {{ !empty($chk['cert_stage_prod']) ? '✓ Producción' : ($company->ecf_certification_status ?: 'Pendiente') }}
+                        </b>
+                    </div>
+                </div>
+            </div>
+
             {{-- Monitoreo Fiscal e-CF de la Empresa --}}
             @php($ecfTotal = (int) ($ecfStats['total'] ?? 0))
             @php($ecfAccepted = (int) ($ecfStats['accepted'] ?? 0))
             @php($ecfPending = (int) ($ecfStats['pending'] ?? 0))
+            @php($ecfNotFound = (int) ($ecfStats['not_found'] ?? 0))
             @php($ecfRejected = (int) ($ecfStats['rejected'] ?? 0))
             @php($ecfVoided = (int) ($ecfStats['voided'] ?? 0))
             @php($ecfAcceptanceRate = $ecfTotal > 0 ? (int) round(($ecfAccepted / $ecfTotal) * 100) : 0)
@@ -499,12 +548,14 @@
             @php($ecfVoidedPct = $ecfTotal > 0 ? max(0, 100 - $ecfAcceptedPct - $ecfPendingPct - $ecfRejectedPct) : 0)
             @php($ecfHealth = $ecfTotal === 0 ? 'idle' : (($ecfRejected > 0 && $ecfAcceptanceRate < 70) ? 'attention' : ($ecfPending > 0 ? 'processing' : 'healthy')))
             @php($ecfCompanyName = $company->trade_name ?: $company->legal_name)
+            @php($activeFilterEnv = $selectedEcfEnv ?? $company->activeMsellerEnvironment())
+            @php($countsByEnv = $envCounts ?? ['all' => $ecfTotal, 'eCF' => 0, 'CerteCF' => 0, 'TesteCF' => 0])
             <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                 <div class="border-b border-slate-100 bg-gradient-to-r from-slate-50 via-white to-blue-50/40 px-6 py-5">
                     <div class="flex flex-wrap items-start justify-between gap-4">
                         <div class="min-w-0 space-y-2">
                             <div class="flex flex-wrap items-center gap-2">
-                                <p class="text-[11px] font-bold uppercase tracking-[0.18em] text-blue-700">Monitoreo Fiscal</p>
+                                <p class="text-[11px] font-bold uppercase tracking-[0.18em] text-blue-700">Monitoreo Fiscal · Entorno {{ $activeFilterEnv === 'all' ? 'Todos' : $activeFilterEnv }}</p>
                                 @if($ecfHealth === 'healthy')
                                     <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
                                         <span class="h-1.5 w-1.5 rounded-full bg-emerald-600"></span>
@@ -530,14 +581,42 @@
                             <div>
                                 <h3 class="text-xl font-black tracking-tight text-slate-900">{{ $ecfCompanyName }}</h3>
                                 <p class="mt-1 max-w-2xl text-sm text-slate-500">
-                                    Resumen de e-CF generados, aceptación DGII y descarga de XML firmados con timbre QR.
+                                    Resumen de e-CF generados por entorno, aceptación DGII y descarga de XML firmados con timbre QR.
                                 </p>
                             </div>
                         </div>
-                        <a href="{{ route('master.ecf-engine.index', ['company_id' => $company->id]) }}" class="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-800">
-                            Centro global del motor e-CF
-                            <span aria-hidden="true">→</span>
-                        </a>
+                        <div class="flex flex-wrap items-center gap-2">
+                            @if($isSellerNet)
+                                <form method="post" action="{{ route('master.companies.mseller.sync-documents', $company) }}">
+                                    @csrf
+                                    <input type="hidden" name="ecf_env" value="{{ $activeFilterEnv }}">
+                                    <button type="submit" class="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-900 hover:bg-emerald-100">
+                                        🔄 Sincronizar desde Motor
+                                    </button>
+                                </form>
+                                <button type="button" id="btn-master-reconcile-dgii" data-env="{{ $activeFilterEnv }}" class="inline-flex items-center gap-1.5 rounded-xl border border-blue-300 bg-blue-50 px-3.5 py-2.5 text-xs font-bold text-blue-900 hover:bg-blue-100">
+                                    🔎 Validar pendientes ante DGII (Lotes)
+                                </button>
+                            @endif
+                            <a href="{{ route('master.ecf-engine.index', ['company_id' => $company->id]) }}" class="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-800">
+                                Centro global del motor e-CF
+                                <span aria-hidden="true">→</span>
+                            </a>
+                        </div>
+                    </div>
+
+                    {{-- Filtro rápido de Entorno (carga las facturas correspondientes de Producción / Certificación / Pruebas) --}}
+                    <div class="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-200/70 pt-3">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 mr-1">Filtrar entorno:</span>
+                        @foreach(['all' => 'Todos', 'eCF' => 'Producción (eCF)', 'CerteCF' => 'Certificación (CerteCF)', 'TesteCF' => 'Pruebas (TesteCF)'] as $envKey => $envLabel)
+                            <a href="{{ route('master.companies.show', ['company' => $company, 'tab' => 'mseller', 'ecf_env' => $envKey]) }}"
+                               class="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition {{ $activeFilterEnv === $envKey ? 'bg-slate-900 text-white shadow-sm' : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100' }}">
+                                <span>{{ $envLabel }}</span>
+                                <span class="rounded-full px-1.5 py-0.2 font-mono text-[10px] {{ $activeFilterEnv === $envKey ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600' }}">
+                                    {{ number_format((int) ($countsByEnv[$envKey] ?? 0)) }}
+                                </span>
+                            </a>
+                        @endforeach
                     </div>
                 </div>
 
@@ -598,6 +677,82 @@
                         </div>
                     </div>
 
+                    @if($ecfNotFound > 0)
+                        <div class="rounded-2xl border border-orange-200 bg-orange-50 px-4 py-3 text-xs text-orange-900">
+                            <b>{{ number_format($ecfNotFound) }} comprobante(s) con estado DGII código 0 (No encontrado):</b> no figuran en el portal DGII bajo este RNC o fueron emitidos en otro entorno/fecha histórica. Se excluyen de los rechazos reales.
+                        </div>
+                    @endif
+
+                    <div id="master-reconcile-box" class="hidden rounded-2xl border border-blue-200 bg-blue-50/70 p-4 text-xs space-y-2">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span class="font-bold text-blue-950">Validación de pendientes ante DGII en curso...</span>
+                            <span id="master-reconcile-counter" class="font-mono font-bold text-blue-900">0%</span>
+                        </div>
+                        <div class="h-2.5 overflow-hidden rounded-full bg-blue-100">
+                            <div id="master-reconcile-bar" class="h-full bg-blue-600 transition-all duration-300" style="width: 0%"></div>
+                        </div>
+                        <p id="master-reconcile-msg" class="font-semibold text-blue-900"></p>
+                    </div>
+
+                    <div data-fiscal-backup-container class="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <p class="text-[11px] font-bold uppercase tracking-wider text-blue-700">Respaldo Contable en ZIP (Mes a Mes · Por Tipo)</p>
+                                <p class="text-xs text-slate-500">Carpetas <code>YYYY-MM_Mes/Tipo_Comprobante/RI_*.pdf</code> + índices CSV contables.</p>
+                            </div>
+                        </div>
+                        <form
+                            id="master-backup-form"
+                            data-fiscal-backup-form
+                            method="post"
+                            action="{{ route('master.companies.backups.download', $company) }}"
+                            data-prepare-url="{{ route('master.companies.backups.prepare', $company) }}"
+                            data-download-url="{{ route('master.companies.backups.download', $company) }}"
+                            data-email-url="{{ route('master.companies.backups.email', $company) }}"
+                            class="grid gap-2.5 sm:grid-cols-6 items-end"
+                        >
+                            @csrf
+                            <label class="text-[11px] font-bold text-slate-700">Período
+                                <select name="period_mode" class="mt-1 w-full rounded-xl border-slate-300 bg-white px-2.5 py-2 text-xs">
+                                    <option value="month" selected>Por mes</option>
+                                    <option value="range">Por rango</option>
+                                </select>
+                            </label>
+                            <label class="text-[11px] font-bold text-slate-700">Mes
+                                <input type="month" name="month" value="{{ now()->format('Y-m') }}" class="mt-1 w-full rounded-xl border-slate-300 bg-white px-2.5 py-2 text-xs">
+                            </label>
+                            <label class="text-[11px] font-bold text-slate-700">Desde
+                                <input type="date" name="date_from" class="mt-1 w-full rounded-xl border-slate-300 bg-white px-2.5 py-2 text-xs">
+                            </label>
+                            <label class="text-[11px] font-bold text-slate-700">Hasta
+                                <input type="date" name="date_to" class="mt-1 w-full rounded-xl border-slate-300 bg-white px-2.5 py-2 text-xs">
+                            </label>
+                            <label class="text-[11px] font-bold text-slate-700 sm:col-span-2">Correo (opcional; vacío = empresa)
+                                <input type="email" name="recipient_email" value="{{ $company->backup_email ?: $company->email }}" placeholder="contabilidad@cliente.com" class="mt-1 w-full rounded-xl border-slate-300 bg-white px-2.5 py-2 text-xs">
+                            </label>
+                            <div class="flex flex-wrap gap-2 sm:col-span-6 justify-end">
+                                <button type="submit" formaction="{{ route('master.companies.backups.download', $company) }}" data-backup-action="download" class="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50">
+                                    ⬇️ Descargar ZIP Contable
+                                </button>
+                                <button type="submit" formaction="{{ route('master.companies.backups.email', $company) }}" data-backup-action="email" class="rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-700">
+                                    📧 Enviar Respaldo al Cliente
+                                </button>
+                            </div>
+                        </form>
+                        <div data-backup-progress class="hidden rounded-xl border border-blue-200 bg-white p-3 space-y-2">
+                            <div class="flex items-center justify-between gap-2 text-xs">
+                                <span data-backup-msg class="font-bold text-slate-700">Preparando respaldo contable...</span>
+                                <span data-backup-pct class="font-black text-blue-700">0%</span>
+                            </div>
+                            <div class="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                                <div data-backup-bar class="h-full w-0 rounded-full bg-blue-600 transition-all duration-200"></div>
+                            </div>
+                            <a data-backup-link href="#" class="hidden inline-flex items-center gap-1 text-xs font-bold text-blue-700 underline">
+                                ⬇️ Descargar archivo ZIP manualmente
+                            </a>
+                        </div>
+                    </div>
+
                     <div class="overflow-hidden rounded-2xl border border-slate-200">
                         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/90 px-4 py-3">
                             <div>
@@ -638,6 +793,8 @@
                                                 @php($isDocRejected = in_array($doc->status, ['rejected', 'error'], true) || str_contains(mb_strtolower($doc->statusLabel()), 'rechaz'))
                                                 @if(in_array($doc->status, ['accepted', 'accepted_conditional'], true) && ! $isDocRejected)
                                                     <span class="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 font-bold text-emerald-800">✓ {{ $doc->statusLabel() }}</span>
+                                                @elseif($doc->status === 'not_found')
+                                                    <span class="inline-flex items-center gap-1 rounded-full bg-orange-100 px-2.5 py-0.5 font-bold text-orange-900">⚠ {{ $doc->statusLabel() }}</span>
                                                 @elseif($isDocRejected)
                                                     <span class="inline-flex items-center gap-1 rounded-full bg-red-100 px-2.5 py-0.5 font-bold text-red-800">✕ {{ $doc->statusLabel() }}</span>
                                                 @else
@@ -657,12 +814,21 @@
                                                             Timbre QR ↗
                                                         </a>
                                                     @endif
-                                                    @if($doc->signed_xml)
+                                                    @if($doc->id)
+                                                        <a href="{{ route('master.companies.ecf.print', ['company' => $company, 'ecfDocument' => $doc]) }}" target="_blank" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-bold text-slate-700 hover:bg-slate-100">
+                                                            RI
+                                                        </a>
+                                                    @endif
+                                                    @if($doc->id && $doc->signed_xml)
                                                         <a href="{{ route('master.companies.ecf.xml', ['company' => $company, 'ecfDocument' => $doc]) }}" class="rounded-lg bg-slate-900 px-2.5 py-1.5 font-bold text-white hover:bg-slate-800">
                                                             Descargar XML
                                                         </a>
+                                                    @elseif(!empty($doc->is_remote_only) && !empty($doc->has_remote_xml))
+                                                        <a href="{{ route('master.companies.ecf.remote-xml', ['company' => $company, 'encf' => $doc->encf, 'env' => $doc->environment]) }}" class="rounded-lg bg-slate-900 px-2.5 py-1.5 font-bold text-white hover:bg-slate-800">
+                                                            Descargar XML
+                                                        </a>
                                                     @endif
-                                                    @if(!$doc->qr_url && !$doc->signed_xml)
+                                                    @if(!$doc->qr_url && !$doc->signed_xml && empty($doc->has_remote_xml))
                                                         <span class="text-[11px] font-semibold text-slate-400">Sin archivos</span>
                                                     @endif
                                                 </div>
@@ -780,4 +946,58 @@
         </section>
     @endif
 </div>
+@if($tab === 'mseller')
+<script nonce="{{ $cspNonce ?? '' }}">
+(() => {
+    const btn = document.getElementById('btn-master-reconcile-dgii');
+    if (!btn) return;
+    const box = document.getElementById('master-reconcile-box');
+    const bar = document.getElementById('master-reconcile-bar');
+    const pctLabel = document.getElementById('master-reconcile-counter');
+    const msg = document.getElementById('master-reconcile-msg');
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.content || @json(csrf_token());
+    btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        const orig = btn.textContent;
+        const env = btn.dataset.env || 'eCF';
+        box?.classList.remove('hidden');
+        let afterId = 0;
+        let totals = { processed: 0, accepted: 0, conditional: 0, rejected: 0, not_found: 0, pending: 0 };
+        const startPending = Math.max(1, {{ (int) ($ecfStats['pending'] ?? 0) }});
+        try {
+            while (true) {
+                btn.textContent = `Validando (${totals.processed})...`;
+                const r = await fetch('{{ route("master.companies.ecf.reconcile", $company) }}', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json' },
+                    body: JSON.stringify({ environment: env, batch_size: 25, after_id: afterId })
+                });
+                const data = await r.json();
+                if (!r.ok) throw new Error(data.message || 'Error en conciliación DGII.');
+                totals.processed += (data.processed || 0);
+                totals.accepted += (data.accepted || 0);
+                totals.conditional += (data.accepted_conditional || 0);
+                totals.rejected += (data.rejected || 0);
+                totals.not_found += (data.not_found || 0);
+                totals.pending += (data.still_pending || 0);
+                afterId = data.last_id || afterId;
+                const pct = Math.min(100, Math.round((totals.processed / Math.max(startPending, totals.processed + (data.remaining || 0))) * 100));
+                if (bar) bar.style.width = `${pct}%`;
+                if (pctLabel) pctLabel.textContent = `${pct}%`;
+                if (msg) msg.textContent = `Procesados: ${totals.processed} · Aceptados: ${totals.accepted + totals.conditional} · No encontrados (DGII 0): ${totals.not_found} · Rechazados: ${totals.rejected} · Siguen pendientes: ${data.remaining || 0}`;
+                if ((data.processed || 0) === 0 || (data.remaining || 0) <= 0) break;
+            }
+            if (bar) bar.style.width = '100%';
+            if (pctLabel) pctLabel.textContent = '100%';
+            if (msg) msg.innerHTML += ' · <b>✓ Conciliación finalizada.</b> <a href="" class="underline ml-1">Actualizar vista</a>';
+        } catch (err) {
+            if (msg) msg.textContent = 'Error: ' + (err.message || 'No se pudo completar la conciliación.');
+        } finally {
+            btn.disabled = false;
+            btn.textContent = orig;
+        }
+    });
+})();
+</script>
+@endif
 @endsection

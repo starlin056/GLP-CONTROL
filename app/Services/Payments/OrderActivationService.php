@@ -9,9 +9,13 @@ use App\Models\PaymentEvent;
 use App\Models\Role;
 use App\Models\Station;
 use App\Models\User;
+use App\Services\FiscalBackupService;
 use App\Services\LicenseService;
 use App\Services\UserProvisioningService;
+use Carbon\Carbon;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 class OrderActivationService
@@ -70,6 +74,7 @@ class OrderActivationService
             $isRenewal = ($order->order_type === 'renewal' || $existingLicense !== null);
 
             if ($isRenewal && $existingLicense) {
+                $previousCycleStart = $existingLicense->fiscal_cycle_starts_at ?? $existingLicense->starts_at;
                 $baseDate = ($existingLicense->ends_at && $existingLicense->ends_at->isFuture())
                     ? $existingLicense->ends_at->copy()
                     : now();
@@ -94,6 +99,12 @@ class OrderActivationService
                     'expires_at' => $newEndsAt,
                     'updated_at' => now(),
                 ]);
+
+                $this->scheduleRenewalFiscalBackup(
+                    $company,
+                    $previousCycleStart,
+                    "Renovación por Transferencia Bancaria (Orden {$order->uuid})"
+                );
             } else {
                 $license = License::create([
                     'company_id' => $company->id,
@@ -234,6 +245,7 @@ class OrderActivationService
             $isRenewal = ($order->order_type === 'renewal' || $existingLicense !== null);
 
             if ($isRenewal && $existingLicense) {
+                $previousCycleStart = $existingLicense->fiscal_cycle_starts_at ?? $existingLicense->starts_at;
                 $baseDate = ($existingLicense->ends_at && $existingLicense->ends_at->isFuture())
                     ? $existingLicense->ends_at->copy()
                     : now();
@@ -258,6 +270,12 @@ class OrderActivationService
                     'expires_at' => $newEndsAt,
                     'updated_at' => now(),
                 ]);
+
+                $this->scheduleRenewalFiscalBackup(
+                    $company,
+                    $previousCycleStart,
+                    "Renovación por PayPal (Orden {$order->uuid})"
+                );
             } else {
                 $license = License::create([
                     'company_id' => $company->id,
@@ -400,5 +418,33 @@ class OrderActivationService
                 'plan' => "La empresa tiene {$stations} estaciones activas y el plan permite {$plan->max_stations}.",
             ]);
         }
+    }
+
+    /**
+     * Dispara tras confirmar la transacción el envío del respaldo contable en ZIP al correo configurado.
+     */
+    private function scheduleRenewalFiscalBackup(Company $company, ?CarbonInterface $previousCycleStart, string $reason): void
+    {
+        $companyId = $company->id;
+        $anchorIso = $previousCycleStart?->toIso8601String();
+
+        DB::afterCommit(static function () use ($companyId, $anchorIso, $reason): void {
+            try {
+                $freshCompany = Company::find($companyId);
+                if (! $freshCompany) {
+                    return;
+                }
+
+                $service = app(FiscalBackupService::class);
+                $range = $service->resolveRenewalPeriodRange($anchorIso ? Carbon::parse($anchorIso) : null);
+                $service->sendPeriodBackup($freshCompany, $range['from'], $range['to'], $reason, true);
+            } catch (\Throwable $e) {
+                Log::warning('No se pudo enviar el respaldo fiscal automático tras renovación por pago.', [
+                    'company_id' => $companyId,
+                    'reason' => $reason,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        });
     }
 }

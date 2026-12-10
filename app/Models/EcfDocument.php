@@ -89,6 +89,7 @@ class EcfDocument extends Model
             'accepted' => 'Aceptado',
             'accepted_conditional' => 'Aceptado Condicional',
             'rejected' => 'Rechazado',
+            'not_found' => 'No encontrado en DGII',
             'received' => 'Enviado a la DGII',
             'validating' => 'Validando',
             'contingency_connectivity' => 'Contingencia Conectividad (72h)',
@@ -97,44 +98,91 @@ class EcfDocument extends Model
         };
     }
 
+    /**
+     * Formatea los mensajes de diagnóstico devueltos por DGII/Motor en una sola cadena legible.
+     */
+    public static function formatResponseDiagnostics(array $payload): ?string
+    {
+        $parts = [];
+        $rawMessages = $payload['messages'] ?? $payload['mensajes'] ?? null;
+        if (is_array($rawMessages)) {
+            foreach ($rawMessages as $entry) {
+                if (is_array($entry)) {
+                    $val = trim((string) ($entry['valor'] ?? $entry['mensaje'] ?? $entry['message'] ?? ''));
+                    $code = $entry['codigo'] ?? $entry['code'] ?? null;
+                    if ($val !== '') {
+                        $parts[] = ($code !== null && $code !== '' && (string) $code !== '0') ? "[{$code}] {$val}" : $val;
+                    }
+                } elseif (is_string($entry) && trim($entry) !== '') {
+                    $parts[] = trim($entry);
+                }
+            }
+        }
+
+        $fallback = trim((string) ($payload['errorMessage'] ?? $payload['message'] ?? $payload['error'] ?? ''));
+        if ($fallback !== '' && ! collect($parts)->contains(fn (string $p) => str_contains($p, $fallback))) {
+            array_unshift($parts, $fallback);
+        }
+
+        $unique = array_values(array_unique(array_filter($parts, fn ($v) => $v !== '')));
+
+        return $unique !== [] ? implode(' | ', $unique) : null;
+    }
+
     public function diagnosticMessage(): string
     {
+        $parts = [];
         $raw = trim((string) ($this->last_error ?? ''));
+        if ($raw !== '') {
+            $parts[] = $raw;
+        }
 
-        if ($raw === '' && is_array($this->dgii_messages) && $this->dgii_messages !== []) {
-            $first = $this->dgii_messages[0] ?? null;
-            if (is_array($first)) {
-                $raw = trim((string) ($first['valor'] ?? $first['mensaje'] ?? $first['message'] ?? ''));
-            } elseif (is_string($first)) {
-                $raw = trim($first);
+        foreach ([$this->dgii_messages, $this->response_payload['messages'] ?? $this->response_payload['mensajes'] ?? null] as $list) {
+            if (! is_array($list)) {
+                continue;
+            }
+            foreach ($list as $entry) {
+                if (is_array($entry)) {
+                    $val = trim((string) ($entry['valor'] ?? $entry['mensaje'] ?? $entry['message'] ?? ''));
+                    $code = $entry['codigo'] ?? $entry['code'] ?? null;
+                    if ($val !== '') {
+                        $formatted = ($code !== null && $code !== '' && (string) $code !== '0') ? "[{$code}] {$val}" : $val;
+                        if (! collect($parts)->contains(fn (string $p) => str_contains($p, $val))) {
+                            $parts[] = $formatted;
+                        }
+                    }
+                } elseif (is_string($entry) && trim($entry) !== '') {
+                    $val = trim($entry);
+                    if (! collect($parts)->contains(fn (string $p) => str_contains($p, $val))) {
+                        $parts[] = $val;
+                    }
+                }
             }
         }
 
         $resp = is_array($this->response_payload) ? $this->response_payload : [];
-        if ($raw === '') {
-            $raw = trim((string) ($resp['error'] ?? $resp['message'] ?? ''));
-        }
-        if ($raw === '' && is_array($resp['messages'] ?? null) && $resp['messages'] !== []) {
-            $firstMsg = $resp['messages'][0] ?? null;
-            if (is_array($firstMsg)) {
-                $raw = trim((string) ($firstMsg['valor'] ?? $firstMsg['message'] ?? ''));
-            } elseif (is_string($firstMsg)) {
-                $raw = trim($firstMsg);
+        if ($parts === []) {
+            $respErr = trim((string) ($resp['errorMessage'] ?? $resp['error'] ?? $resp['message'] ?? ''));
+            if ($respErr !== '') {
+                $parts[] = $respErr;
             }
         }
 
-        if (str_contains(mb_strtolower($raw), 'tipo de certificado no admitido')) {
+        $combined = implode(' | ', array_values(array_unique(array_filter($parts, fn ($v) => $v !== ''))));
+
+        if (str_contains(mb_strtolower($combined), 'tipo de certificado no admitido')) {
             return 'DGII: "Tipo de certificado no admitido" — Emitido con certificado .p12 de prueba local. Para transmitir en vivo a la DGII debes cargar el .p12 tributario oficial (Viafirma / Cámara Santo Domingo / DigiFirma).';
         }
 
-        if ($raw !== '') {
-            return $raw;
+        if ($combined !== '') {
+            return $combined;
         }
 
         return match ($this->status) {
             'accepted' => 'XML firmado y validado correctamente con timbre QR.',
             'accepted_conditional' => 'Aceptado con observación por la DGII.',
             'received' => 'Transmitido a la DGII; pendiente de validación del TrackId.',
+            'not_found' => 'La DGII indicó código 0 (No encontrado) para este comprobante.',
             'rejected', 'error' => 'Rechazado en validación o recepción.',
             default => 'En cola de procesamiento.',
         };

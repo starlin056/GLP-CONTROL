@@ -822,4 +822,114 @@ class MSellerIntegrationTest extends TestCase
             ->assertSee('Conciliación Fiscal e-CF del Turno')
             ->assertSee('E32');
     }
+
+    public function test_webhook_ping_test_and_sellernet_env_secret_return_200_without_polluting_logs(): void
+    {
+        [$company, $station, $tank, $dispenser, $admin] = $this->createOperationalTenant([
+            'tax_id' => '131090257',
+            'mseller_webhook_secret' => null,
+        ]);
+
+        // 1. GET health probe returns 200 active
+        $this->getJson(route('webhooks.mseller.ecf'))
+            ->assertOk()
+            ->assertJson(['ok' => true, 'status' => 'active']);
+
+        // 2. Ping de prueba WEBHOOK_PING_TEST firmado con SELLERNET_WEBHOOK_SECRET global del .env
+        config()->set('services.mseller.webhook_secret', null);
+        config()->set('services.sellernet.env_webhook_secret', 'whsec_test_sellernet_env_99');
+
+        $pingPayload = json_encode([
+            'event' => 'WEBHOOK_PING_TEST',
+            'rnc' => '131090257',
+            'timestamp' => now()->toIso8601String(),
+            'message' => 'Prueba de conectividad Webhook firmada con HMAC-SHA256 desde el Portal e-CF.',
+        ], JSON_UNESCAPED_SLASHES);
+
+        $ts = time();
+        $sig = hash_hmac('sha256', $ts.'.'.$pingPayload, 'whsec_test_sellernet_env_99');
+
+        $this->call('POST', route('webhooks.mseller.ecf'), [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_ECF_SIGNATURE' => "t={$ts},sha256={$sig}",
+            'HTTP_X_ECF_EVENT' => 'WEBHOOK_PING_TEST',
+            'HTTP_X_ECF_DELIVERY_ID' => 'ping-test-001',
+        ], $pingPayload)
+            ->assertOk()
+            ->assertJson([
+                'ok' => true,
+                'received' => true,
+                'test' => true,
+                'event' => 'WEBHOOK_PING_TEST',
+                'company_id' => $company->id,
+            ]);
+
+        $this->assertSame(0, EcfStatusLog::where('event_type', 'WEBHOOK_PING_TEST')->count());
+    }
+
+    public function test_ecf_payload_rounds_item_quantity_to_dgii_two_decimal_limit(): void
+    {
+        [$company, , , , $admin] = $this->createOperationalTenant();
+        $company->update(['mseller_enabled' => false]);
+
+        $invoice = app(InvoiceService::class)->issue($admin, [
+            'document_type' => 'E32',
+            'customer_name' => 'Consumidor final',
+            'subtotal' => 1410.00,
+            'tax' => 0,
+            'total' => 1410.00,
+            'items' => [[
+                'description' => 'GLP',
+                'quantity' => 10.429,
+                'unit_price' => 135.20,
+                'tax_rate' => 0,
+                'line_total' => 1410.00,
+            ]],
+        ]);
+
+        $ecf = new EcfDocument([
+            'company_id' => $company->id,
+            'document_type' => 'E32',
+            'encf' => $invoice->ncf,
+        ]);
+        $ecf->setRelation('invoice', $invoice);
+        $ecf->setRelation('company', $company);
+
+        $payload = app(EcfPayloadBuilder::class)->build($ecf);
+        $item = $payload['ECF']['DetallesItems']['Item'][0];
+
+        $this->assertSame(10.43, $item['CantidadItem']);
+        $this->assertSame(1410.0, $item['MontoItem']);
+        $this->assertSame(10.429, (float) $invoice->fresh()->items->first()->quantity);
+    }
+
+    public function test_ecf_quantity_that_rounds_to_zero_is_rejected_before_reserving_ncf(): void
+    {
+        [$company, , , , $admin] = $this->createOperationalTenant();
+        $company->update(['mseller_enabled' => false]);
+
+        try {
+            app(InvoiceService::class)->issue($admin, [
+                'document_type' => 'E32',
+                'customer_name' => 'Consumidor final',
+                'subtotal' => 1.00,
+                'tax' => 0,
+                'total' => 1.00,
+                'items' => [[
+                    'description' => 'GLP',
+                    'quantity' => 0.004,
+                    'unit_price' => 135.20,
+                    'tax_rate' => 0,
+                    'line_total' => 1.00,
+                ]],
+            ]);
+
+            $this->fail('La cantidad inferior a 0.005 no puede redondearse a cero en un e-CF.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('items.0.quantity', $exception->errors());
+        }
+
+        $this->assertSame(0, Invoice::where('company_id', $company->id)->count());
+        $this->assertSame(0, (int) FiscalAuthorization::where('company_id', $company->id)->value('used_count'));
+    }
 }

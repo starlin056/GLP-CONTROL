@@ -1,4 +1,17 @@
 import './bootstrap';
+import { initFiscalBackupForms } from './fiscal-backup';
+import { initInvoiceExports } from './invoice-exports';
+
+const initExportModules = () => {
+    initFiscalBackupForms();
+    initInvoiceExports();
+};
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initExportModules);
+} else {
+    initExportModules();
+}
 
 document.querySelectorAll('[data-print-page]').forEach((button) => button.addEventListener('click', () => {
     button.setAttribute('aria-busy', 'true');

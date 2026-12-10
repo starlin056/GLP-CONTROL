@@ -158,13 +158,20 @@ class LicenseService
         $rawHardMax = $license?->hard_max_fiscal_invoices ?? $plan?->hard_max_fiscal_invoices;
         $hardMax = ($rawHardMax !== null && (int) $rawHardMax > 0) ? (int) $rawHardMax : null;
 
-        $cycleStartsAt = $license?->fiscal_cycle_starts_at ?? $license?->starts_at ?? now()->subMonth();
+        $cycleStartsAt = $license?->fiscal_cycle_starts_at ?? $license?->starts_at ?? now()->startOfMonth();
 
         $used = Invoice::where('company_id', $companyId)
             ->whereNotNull('ncf')
             ->where(function ($query) {
-                $query->where('status', '!=', 'voided')
-                    ->orWhereHas('ecfDocument', fn ($eq) => $eq->whereNotNull('security_code'));
+                $query->where(function ($q) {
+                    $q->where('status', '!=', 'voided')
+                        ->whereDoesntHave('ecfDocument', function ($eq) {
+                            $eq->whereIn('status', ['rejected', 'error']);
+                        });
+                })->orWhereHas('ecfDocument', function ($eq) {
+                    $eq->whereNotNull('security_code')
+                        ->orWhereIn('status', ['accepted', 'accepted_conditional']);
+                });
             })
             ->where('issued_at', '>=', $cycleStartsAt)
             ->count();
@@ -175,6 +182,9 @@ class LicenseService
         $isLimitReached = $used >= $included;
         $isHardLimitReached = $hardMax !== null && $used >= $hardMax;
         $effectiveCeiling = $hardMax ?? ($allowOverage ? null : $included);
+        $includedPercent = $included > 0
+            ? round(min(100.0, ($used / $included) * 100), 1)
+            : 0.0;
         $ceilingPercent = ($effectiveCeiling && $effectiveCeiling > 0)
             ? round(min(100.0, ($used / $effectiveCeiling) * 100), 1)
             : ($included > 0 ? round(min(100.0, ($used / $included) * 100), 1) : 0.0);
@@ -202,6 +212,7 @@ class LicenseService
             'hard_max' => $hardMax,
             'is_limit_reached' => $isLimitReached,
             'is_hard_limit_reached' => $isHardLimitReached,
+            'included_percent' => $includedPercent,
             'ceiling_percent' => $ceilingPercent,
             'cycle_starts_at' => $cycleStartsAt,
             'warning_message' => $warningMessage,

@@ -81,6 +81,24 @@
             </label>
 
             <label>
+                <span class="block text-sm font-semibold text-slate-700">Correo para respaldos contables (opcional)</span>
+                <input class="company-input mt-1" type="email" name="backup_email" value="{{ old('backup_email', $company->backup_email) }}" placeholder="Ej. contabilidad@empresa.com">
+                <span class="mt-1 block text-xs font-normal text-slate-500">Si se deja vacío, el ZIP mensual/por renovación se enviará al correo de facturación y administradores.</span>
+            </label>
+
+            <div class="sm:col-span-2 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-2.5">
+                <p class="text-xs font-bold uppercase tracking-wider text-slate-500">Envío automático de comprobantes al cliente</p>
+                <label class="flex items-start gap-2.5 text-sm text-slate-700 cursor-pointer">
+                    <input type="checkbox" name="auto_email_invoices" value="1" class="mt-1 rounded border-slate-300 text-blue-600" @checked(old('auto_email_invoices', $company->auto_email_invoices ?? true))>
+                    <span>Enviar automáticamente por correo la Representación Impresa (PDF) cada vez que se registre una venta con correo de cliente.</span>
+                </label>
+                <label class="flex items-start gap-2.5 text-sm text-slate-700 cursor-pointer">
+                    <input type="checkbox" name="auto_email_attach_xml" value="1" class="mt-1 rounded border-slate-300 text-blue-600" @checked(old('auto_email_attach_xml', $company->auto_email_attach_xml ?? false))>
+                    <span>Adjuntar también el XML firmado en comprobantes B2B (E31, E44, E45, E34, etc.).</span>
+                </label>
+            </div>
+
+            <label>
                 <span class="block text-sm font-semibold text-slate-700">Logo de la estación</span>
                 <input class="company-input mt-1 text-xs" type="file" name="logo" accept=".jpg,.jpeg,.png">
                 <span class="mt-1 block text-xs font-normal text-slate-500">JPG o PNG · máximo 4 MB.</span>
@@ -414,6 +432,26 @@
                             Sincronizar Estados Pendientes
                         </button>
                     </form>
+                    <button type="button" id="btn-company-reconcile-dgii" class="rounded-xl border border-blue-300 bg-blue-50 px-4 py-2.5 text-xs font-bold text-blue-900 hover:bg-blue-100">
+                        🔎 Validar pendientes ante DGII (Lotes)
+                    </button>
+                </div>
+                <div id="company-reconcile-box" class="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs space-y-2">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="font-bold text-slate-700">Conciliación de pendientes DGII:</span>
+                        <div class="flex flex-wrap gap-2">
+                            <span class="rounded-full bg-amber-100 px-2.5 py-0.5 font-bold text-amber-800">Pendientes: <b id="company-rec-pending">{{ number_format((int) ($ecfStats['pending'] ?? 0)) }}</b></span>
+                            @if((int) ($ecfStats['not_found'] ?? 0) > 0)
+                                <span class="rounded-full bg-orange-100 px-2.5 py-0.5 font-bold text-orange-800">No encontrados (DGII 0): {{ number_format((int) ($ecfStats['not_found'] ?? 0)) }}</span>
+                            @endif
+                        </div>
+                    </div>
+                    <div id="company-reconcile-progress-wrap" class="hidden space-y-1.5">
+                        <div class="h-2 overflow-hidden rounded-full bg-slate-200">
+                            <div id="company-reconcile-bar" class="h-full bg-blue-600 transition-all duration-300" style="width: 0%"></div>
+                        </div>
+                        <p id="company-reconcile-msg" class="text-[11px] font-semibold text-slate-600"></p>
+                    </div>
                 </div>
                 <div id="mseller-diag-status" class="hidden rounded-xl p-3 text-xs font-semibold"></div>
             </div>
@@ -471,11 +509,71 @@
                             @endif
                             @if($document->last_error)<p class="mt-1 text-xs font-semibold text-red-700">{{ $document->last_error }}</p>@endif
                         </div>
-                        <span class="rounded-full px-3 py-1 text-xs font-bold {{ in_array($document->status, ['accepted', 'accepted_conditional', 'received'], true) ? 'bg-emerald-50 text-emerald-700' : (in_array($document->status, ['rejected', 'error'], true) ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700') }}">{{ $document->mseller_status ?: strtoupper($document->status) }}</span>
+                        <span class="rounded-full px-3 py-1 text-xs font-bold {{ in_array($document->status, ['accepted', 'accepted_conditional'], true) ? 'bg-emerald-50 text-emerald-700' : (in_array($document->status, ['rejected', 'error'], true) ? 'bg-red-50 text-red-700' : ($document->status === 'not_found' ? 'bg-orange-50 text-orange-800' : 'bg-amber-50 text-amber-700')) }}">{{ $document->statusLabel() }}</span>
                     </div>
                 @empty
                     <p class="rounded-xl bg-slate-50 p-5 text-sm text-slate-600">Todavía no hay documentos e-CF registrados.</p>
                 @endforelse
+            </div>
+        </div>
+
+        <div class="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+            <div>
+                <p class="text-xs font-bold uppercase tracking-widest text-blue-700">Respaldo contable oficial</p>
+                <h2 class="mt-1 text-lg font-black text-slate-900">Exportar / Enviar Copia de Seguridad en ZIP (Mes a Mes · Por Tipo)</h2>
+                <p class="mt-1 text-xs text-slate-500">Genera carpetas organizadas por mes calendario (<code>YYYY-MM_Mes</code>) y subcarpetas por tipo de comprobante (<code>E31</code>, <code>E32</code>, <code>E34</code>, Serie B...) con sus PDF oficiales e índices CSV.</p>
+            </div>
+            <div data-fiscal-backup-container class="space-y-3">
+            <form
+                id="company-backup-form"
+                data-fiscal-backup-form
+                method="post"
+                action="{{ route('company.backups.download') }}"
+                data-prepare-url="{{ route('company.backups.prepare') }}"
+                data-download-url="{{ route('company.backups.download') }}"
+                data-email-url="{{ route('company.backups.email') }}"
+                class="grid gap-3 md:grid-cols-4 items-end"
+            >
+                @csrf
+                <label class="text-xs font-bold text-slate-700">Modo de período
+                    <select name="period_mode" class="company-input mt-1 text-xs">
+                        <option value="month" selected>Mes calendario completo</option>
+                        <option value="range">Rango de fechas específico</option>
+                    </select>
+                </label>
+                <label class="text-xs font-bold text-slate-700">Mes (YYYY-MM)
+                    <input type="month" name="month" value="{{ now()->format('Y-m') }}" class="company-input mt-1 text-xs">
+                </label>
+                <label class="text-xs font-bold text-slate-700">Desde (opcional rango)
+                    <input type="date" name="date_from" class="company-input mt-1 text-xs">
+                </label>
+                <label class="text-xs font-bold text-slate-700">Hasta (opcional rango)
+                    <input type="date" name="date_to" class="company-input mt-1 text-xs">
+                </label>
+                <label class="text-xs font-bold text-slate-700 md:col-span-2">Correo destino (opcional; vacío = correo de respaldo de la empresa)
+                    <input type="email" name="recipient_email" value="{{ $company->backup_email ?: $company->email }}" placeholder="contabilidad@empresa.com" class="company-input mt-1 text-xs">
+                </label>
+                <div class="flex flex-wrap gap-2 md:col-span-2 justify-end">
+                    <button type="submit" formaction="{{ route('company.backups.download') }}" data-backup-action="download" class="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-50">
+                        ⬇️ Descargar ZIP Contable
+                    </button>
+                    <button type="submit" formaction="{{ route('company.backups.email') }}" data-backup-action="email" class="rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-700">
+                        📧 Enviar ZIP por Correo
+                    </button>
+                </div>
+            </form>
+            <div data-backup-progress class="hidden rounded-xl border border-blue-200 bg-white p-3 space-y-2">
+                <div class="flex items-center justify-between gap-2 text-xs">
+                    <span data-backup-msg class="font-bold text-slate-700">Preparando respaldo contable...</span>
+                    <span data-backup-pct class="font-black text-blue-700">0%</span>
+                </div>
+                <div class="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                    <div data-backup-bar class="h-full w-0 rounded-full bg-blue-600 transition-all duration-200"></div>
+                </div>
+                <a data-backup-link href="#" class="hidden inline-flex items-center gap-1 text-xs font-bold text-blue-700 underline">
+                    ⬇️ Descargar archivo ZIP manualmente
+                </a>
+            </div>
             </div>
         </div>
         <div class="space-y-4">
@@ -744,24 +842,24 @@
     const escapeHtml = (value) => String(value ?? '').replace(/[&<>'"]/g, (character) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', "'":'&#039;', '"':'&quot;' }[character]));
     const buildInvoicePreview = (template, isLaser) => {
         const logo = companyLogoUrl ? `<img src="${escapeHtml(companyLogoUrl)}" alt="Logo" class="mx-auto mb-3 h-12 max-w-24 object-contain">` : '';
-        const qr = template.show_qr ? `<img src="${previewQrUrl}" alt="QR de demostracion" class="preview-qr h-14 w-14 object-contain">` : '';
+        const qr = template.show_qr ? `<div class="text-center"><img src="${previewQrUrl}" alt="QR de demostracion" class="preview-qr mx-auto h-20 w-20 object-contain"><div class="mt-1 font-mono text-[10px] font-bold">Cód. Seguridad: X9kP2q</div><div class="font-mono text-[9px] text-slate-600">Firma: 13-11-2026</div></div>` : '';
         const formatClass = isLaser ? 'invoice-preview-laser' : 'invoice-preview-a4';
         return `<div class="${formatClass} preview-receipt-text">
             <div class="${isLaser ? 'preview-receipt-head text-center' : 'preview-primary flex items-start justify-between gap-5 rounded-t-lg p-5 text-white'}">
-                ${isLaser ? `${logo}<div class="preview-receipt-title text-lg font-black">${escapeHtml(companyName)}</div><div>RNC: ${escapeHtml(companyTaxId)}</div><div>${escapeHtml(companyAddress)}</div><div>Tel: ${escapeHtml(companyPhone)}</div>` : `<div><div class="text-xl font-black">${escapeHtml(companyName)}</div><div class="mt-1 text-xs opacity-80">RNC: ${escapeHtml(companyTaxId)}</div><div class="mt-1 text-xs opacity-80">${escapeHtml(companyAddress)}</div></div><div class="text-right"><div class="text-lg font-black">FACTURA</div><div class="mt-1 text-xs">B02-00000001</div></div>`}
+                ${isLaser ? `${logo}<div class="preview-receipt-title text-lg font-black">${escapeHtml(companyName)}</div><div>RNC: ${escapeHtml(companyTaxId)}</div><div>${escapeHtml(companyAddress)}</div><div>Tel: ${escapeHtml(companyPhone)}</div>` : `<div><div class="text-xl font-black">${escapeHtml(companyName)}</div><div class="mt-1 text-xs opacity-80">RNC: ${escapeHtml(companyTaxId)}</div><div class="mt-1 text-xs opacity-80">${escapeHtml(companyAddress)}</div></div><div class="text-right"><div class="text-base font-black">Factura de Crédito Fiscal Electrónico</div><div class="mt-1 text-xs font-bold">e-NCF: E310000000004</div><div class="text-[11px] opacity-90">Fecha Vencimiento: 31-12-2027</div></div>`}
             </div>
             <div class="${isLaser ? 'my-4 pt-4 text-center' : 'border-x border-b border-slate-200 p-5'}">
-                <div class="text-base font-black">Factura de Consumo (B02)</div>
-                <div class="${isLaser ? 'preview-receipt-ncf preview-accent mt-3' : 'preview-accent mt-3 bg-slate-100'} rounded px-2 py-2 font-black">NCF: B0200000001</div>
+                <div class="text-base font-black">Factura de Crédito Fiscal Electrónico</div>
+                <div class="${isLaser ? 'preview-receipt-ncf preview-accent mt-3' : 'preview-accent mt-3 bg-slate-100'} rounded px-2 py-2 font-black"><div>e-NCF: E310000000004</div><div class="mt-0.5 text-[11px] font-bold">Fecha Vencimiento: 31-12-2027</div></div>
             </div>
             <div class="${isLaser ? 'border-b border-slate-300 pb-4' : 'border-x border-b border-slate-200 p-5'}">
-                <div class="grid gap-1 sm:grid-cols-2"><div><b>Factura:</b> FACT-20260729133821</div><div class="${isLaser ? 'sm:text-left' : 'sm:text-right'}"><b>Fecha:</b> 29/07/2026 17:38</div></div>
+                <div class="grid gap-1 sm:grid-cols-2"><div><b>Factura:</b> FACT-202611130004</div><div class="${isLaser ? 'sm:text-left' : 'sm:text-right'}"><b>Fecha:</b> 13/11/2026 14:30</div></div>
             </div>
-            <div class="${isLaser ? 'border-b border-slate-300 py-4' : 'border-x border-b border-slate-200 p-5'}"><b>Cliente:</b> Cliente Mostrador</div>
+            <div class="${isLaser ? 'border-b border-slate-300 py-4' : 'border-x border-b border-slate-200 p-5'}"><b>Cliente:</b> SUPERMERCADO RD SRL<br><span class="text-xs text-slate-500">RNC: 131880681</span></div>
             <div class="${isLaser ? 'py-4' : 'p-5'}">
-                <table class="w-full"><thead><tr class="border-b-2 border-black text-left"><th class="py-2">Descripcion</th><th class="py-2 text-center">Cant</th><th class="py-2 text-right">Precio</th><th class="py-2 text-right">Total</th></tr></thead><tbody><tr class="border-b border-slate-200"><td class="py-3">PICA/3 Pieza</td><td class="py-3 text-center">2.00</td><td class="py-3 text-right">RD$ 275.00</td><td class="py-3 text-right">RD$ 550.00</td></tr></tbody></table>
-                <div class="mt-5 space-y-1 text-right"><div>Subtotal: <b>RD$ 550.00</b></div>${template.show_tax_breakdown ? '<div>ITBIS (0.00%): <b>RD$ 0.00</b></div>' : ''}<div class="preview-receipt-total border-t-2 pt-1 text-base font-black">TOTAL: <b>RD$ 550.00</b></div></div>
-                <div class="mt-7 flex items-end justify-between gap-4 border-t border-slate-300 pt-4 text-center text-xs"><div class="flex-1"><div>${escapeHtml(template.footer_text || 'Gracias por su visita')}</div><div>29/07/2026 13:55:32</div><em>Factura de consumo</em></div>${qr}</div>
+                <table class="w-full"><thead><tr class="border-b-2 border-black text-left"><th class="py-2">Descripcion</th><th class="py-2 text-center">Cant</th><th class="py-2 text-right">Precio</th><th class="py-2 text-right">Total</th></tr></thead><tbody><tr class="border-b border-slate-200"><td class="py-3">GLP Propano</td><td class="py-3 text-center">10.00</td><td class="py-3 text-right">RD$ 137.20</td><td class="py-3 text-right">RD$ 1,372.00</td></tr></tbody></table>
+                <div class="mt-5 space-y-1 text-right"><div>Subtotal: <b>RD$ 1,162.71</b></div>${template.show_tax_breakdown ? '<div>ITBIS (18.00%): <b>RD$ 209.29</b></div>' : ''}<div class="preview-receipt-total border-t-2 pt-1 text-base font-black">TOTAL: <b>RD$ 1,372.00</b></div></div>
+                <div class="mt-7 flex items-end justify-between gap-4 border-t border-slate-300 pt-4 text-center text-xs"><div class="flex-1"><div>${escapeHtml(template.footer_text || 'Gracias por su visita')}</div><div>13/11/2026 14:30:12</div><em>Representación Impresa e-CF · Ley 32-23</em></div>${qr}</div>
             </div>
         </div>`;
     };
@@ -1003,6 +1101,49 @@
         } finally {
             btnMsellerTestInv.disabled = false;
             btnMsellerTestInv.textContent = orig;
+        }
+    });
+
+    const btnCompanyReconcile = document.getElementById('btn-company-reconcile-dgii');
+    const recBoxWrap = document.getElementById('company-reconcile-progress-wrap');
+    const recBar = document.getElementById('company-reconcile-bar');
+    const recMsg = document.getElementById('company-reconcile-msg');
+    btnCompanyReconcile?.addEventListener('click', async () => {
+        btnCompanyReconcile.disabled = true;
+        const orig = btnCompanyReconcile.textContent;
+        recBoxWrap?.classList.remove('hidden');
+        let afterId = 0;
+        let totals = { processed: 0, accepted: 0, conditional: 0, rejected: 0, not_found: 0, pending: 0 };
+        const initialPending = Math.max(1, parseInt((document.getElementById('company-rec-pending')?.textContent || '0').replace(/\D/g, ''), 10) || 1);
+        try {
+            while (true) {
+                btnCompanyReconcile.textContent = `Validando (${totals.processed})...`;
+                const r = await fetch('{{ route("company.ecf.reconcile") }}', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+                    body: JSON.stringify({ batch_size: 25, after_id: afterId })
+                });
+                const data = await r.json();
+                if (!r.ok) throw new Error(data.message || 'Error en conciliación DGII.');
+                totals.processed += (data.processed || 0);
+                totals.accepted += (data.accepted || 0);
+                totals.conditional += (data.accepted_conditional || 0);
+                totals.rejected += (data.rejected || 0);
+                totals.not_found += (data.not_found || 0);
+                totals.pending += (data.still_pending || 0);
+                afterId = data.last_id || afterId;
+                const pct = Math.min(100, Math.round((totals.processed / Math.max(initialPending, totals.processed + (data.remaining || 0))) * 100));
+                if (recBar) recBar.style.width = `${pct}%`;
+                if (recMsg) recMsg.textContent = `Procesados: ${totals.processed} · Aceptados: ${totals.accepted + totals.conditional} · No encontrados (0): ${totals.not_found} · Rechazados: ${totals.rejected} · Restantes: ${data.remaining || 0}`;
+                if ((data.processed || 0) === 0 || (data.remaining || 0) <= 0) break;
+            }
+            if (recBar) recBar.style.width = '100%';
+            if (recMsg) recMsg.textContent += ' · ✓ Conciliación finalizada. Recargue la página para ver la tabla actualizada.';
+        } catch (err) {
+            if (recMsg) recMsg.textContent = 'Error: ' + (err.message || 'No se pudo completar la conciliación.');
+        } finally {
+            btnCompanyReconcile.disabled = false;
+            btnCompanyReconcile.textContent = orig;
         }
     });
 })();

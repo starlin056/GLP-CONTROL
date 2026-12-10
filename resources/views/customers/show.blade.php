@@ -2,7 +2,7 @@
 @section('title', $customer->legal_name)
 @section('heading', 'Cliente')
 @section('content')
-<a class="text-sm font-bold text-blue-700" href="{{ route('customers.index') }}">Volver a clientes</a>
+<a class="inline-flex items-center rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600" href="{{ route('customers.index') }}">Volver a clientes</a>
 @if(session('status'))<div class="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">{{ session('status') }}</div>@endif
 @if($errors->any())<div class="mt-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{{ $errors->first() }}</div>@endif
 

@@ -4,6 +4,41 @@ Todos los cambios relevantes de **GLP Control** se documentan en este archivo si
 
 ---
 
+## [1.0.0.3] — 2026-12-09
+
+### Agregado
+- **Módulo de Exportación de Facturas (`/exportar-facturas`)**:
+  - Exportación en paquete comprimido `.zip` por streaming de una sola pasada (`StreamingZipWriter`) con PDFs individuales, libro Excel `.xlsx` e índices CSV optimizado para hosting compartido.
+  - Generación de **PDF Consolidado** multipágina (hasta 200 facturas por documento) con respeto a selección manual y filtros avanzados.
+  - Escritor nativo de **Microsoft Excel (`.xlsx` / OOXML)** sin dependencias externas (`XlsxWorkbookWriter`) con 3 hojas (`Facturas`, `Resumen`, `Detalle de ítems`), totales, encabezados congelados, autofiltros y protección contra inyección de fórmulas.
+  - Preparación progresiva en lotes con caché persistente y envío de paquetes por correo electrónico a contabilidad (`zip_excel`, `pdf_excel`, `all`, `excel`) con respaldo por enlace firmado seguro cuando supera el límite SMTP.
+- **Respaldos Fiscales Automáticos y Envío de Facturas por Correo**:
+  - Respaldos fiscales en `.zip` organizados por mes y tipo de comprobante (`FiscalBackupService` y `FiscalBackupController`), con ejecución mensual programada (`backups:send-monthly` el día 1 de cada mes a las 03:00) y generación automática al renovar licencia (Transferencia Bancaria, PayPal o renovación rápida Master).
+  - Envío automático de facturas PDF (y opcionalmente XML e-CF) al correo electrónico del cliente tras el despacho (`CustomerInvoiceEmailService`), además de descarga directa de PDF (`GET /invoices/{invoice}/pdf`) y reenvío manual (`POST /invoices/{invoice}/email`).
+  - Migración `2026_11_14_000001_add_backup_and_invoice_email_columns` y script SQL idempotente seguro para producción (`database/sql/produccion_respaldos_email_conciliacion_safe.sql`).
+- **Conciliación Masiva DGII y Diagnóstico e-CF**:
+  - Servicio y comando de conciliación cursorizada por lotes contra la DGII (`EcfReconciliationService`, `php artisan ecf:reconcile-dgii` y acción directa en Empresa/Master) preservando códigos de seguridad y separando estados `accepted`, `accepted_conditional`, `rejected` y `not_found`.
+  - Sincronización directa de comprobantes desde el detalle de venta (`POST /sales/{sale}/sync-ecf`) con visualización completa de mensajes de rechazo DGII.
+- **Edición de Compras con Adjuntos**:
+  - Soporte para editar compras de GLP registradas (`PUT /inventory/purchases/{purchase}`) y gestionar sus documentos adjuntos.
+
+### Mejorado
+- **Representación Impresa (RI) Normativa DGII (`print.blade.php` y `ri_pdf.blade.php`)**:
+  - Optimización del ticket térmico de 80 mm y PDF A4 con código QR oficial DGII, e-NCF y fecha de vencimiento obligatoria en E31, omitiéndola en E32 conforme a normativa vigente.
+- **Sincronización Master ↔ Motor e-CF (`Master\CompanyController` y `MSellerEcfService`)**:
+  - Sincronización automática de ambiente (`eCF`, `CerteCF`, `TesteCF`), consulta/sincronización filtrada de documentos desde el Motor e-CF y recuperación de XML firmado.
+- **Consumo de Cuota Fiscal por Ciclo (`LicenseService`)**:
+  - Exclusión de comprobantes rechazados o con error (sin código de seguridad) del consumo del ciclo activo y cálculo porcentual incluido (`included_percent`).
+- **Configuración de Correo SMTP y Limpieza UI**:
+  - Soporte configurable de `MAIL_SOURCE_IP` y `MAIL_TIMEOUT` ampliado a 30s; limpieza del banner temporal de novedades en el Dashboard manteniendo el acceso desde la barra superior.
+- **Cobertura de Pruebas Automatizadas**:
+  - Ampliación de la suite a **209 pruebas aprobadas (1,807 aserciones)** con 4 nuevas suites de integración (`InvoiceExportsModuleTest`, `FiscalBackupAndEmailTest`, `DgiiRiAndMasterSyncTest`, `EcfDgiiReconciliationTest`) y protección global `Http::preventStrayRequests()`.
+
+### Seguridad
+- **Política CSP Estricto con `nonce`**: Verificación automatizada de `nonce` en scripts en línea en módulos de exportaciones, respaldos, compras y panel Master, además de enlaces de descarga temporales firmados (`signed`) con control de acceso multi-tenant.
+
+---
+
 ## [1.0.0.2] — 2026-11-05
 
 ### Agregado

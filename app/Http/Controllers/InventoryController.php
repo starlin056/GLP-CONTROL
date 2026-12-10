@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use App\Services\AuditService;
 use App\Models\InventoryPurchase;
+use App\Models\InventoryMovement;
 use App\Models\PurchaseDocument;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\DB;
@@ -190,7 +191,7 @@ class InventoryController extends Controller
 
     public function storePurchase(Request $request, InventoryService $inventory, AuditService $audit, SecureUploadService $uploads)
     {
-        $allowedDocumentMimes = $uploads->pdfUploadsAllowed() ? 'pdf,jpg,jpeg,png' : 'jpg,jpeg,png';
+        $allowedDocumentMimes = $uploads->pdfUploadsAllowed() ? 'pdf,jpg,jpeg,png,webp' : 'jpg,jpeg,png,webp';
         $data = $request->validate([
             'tank_id' => ['required', 'exists:tanks,id'],
             'supplier_id' => ['required', 'exists:suppliers,id'],
@@ -275,6 +276,122 @@ class InventoryController extends Controller
         return redirect()->route('purchases.index')->with('status', 'Compra guardada como borrador. Puede completarla desde el listado.');
     }
 
+    public function updatePurchase(Request $request, InventoryPurchase $purchase, InventoryService $inventory, AuditService $audit, SecureUploadService $uploads)
+    {
+        abort_unless($request->user()->can('purchases.create'), 403);
+        abort_unless($purchase->station_id === $request->user()->station_id, 403);
+
+        $allowedDocumentMimes = $uploads->pdfUploadsAllowed() ? 'pdf,jpg,jpeg,png,webp' : 'jpg,jpeg,png,webp';
+        $data = $request->validate([
+            'supplier_id' => ['required', 'exists:suppliers,id'],
+            'document_type' => ['required', 'in:invoice,conduce,other'],
+            'invoice_number' => ['required', 'string', 'max:100'],
+            'invoice_date' => ['required', 'date'],
+            'gallons_ordered' => ['nullable', 'numeric', 'gt:0'],
+            'gallons_invoiced' => ['required', 'numeric', 'gt:0'],
+            'gallons_received' => ['required', 'numeric', 'gt:0'],
+            'unit_cost' => ['required', 'numeric', 'min:0'],
+            'transport_cost' => ['nullable', 'numeric', 'min:0'],
+            'other_costs' => ['nullable', 'numeric', 'min:0'],
+            'vehicle_plate' => ['nullable', 'string', 'max:30'],
+            'trip_number' => ['nullable', 'string', 'max:80'],
+            'driver_name' => ['nullable', 'string', 'max:120'],
+            'carrier_name' => ['nullable', 'string', 'max:150'],
+            'truck_seal' => ['nullable', 'string', 'max:80'],
+            'tank_before_gallons' => ['nullable', 'numeric', 'min:0'],
+            'tank_after_gallons' => ['nullable', 'numeric', 'min:0'],
+            'observation' => ['required', 'string', 'max:1000'],
+            'invoice_file' => ['nullable', 'file', 'mimes:'.$allowedDocumentMimes, 'max:5120'],
+        ]);
+
+        $exists = InventoryPurchase::where('station_id', $purchase->station_id)
+            ->where('document_number', $data['invoice_number'])
+            ->where('id', '!=', $purchase->id)
+            ->exists();
+        if ($exists) {
+            return back()->withErrors(['invoice_number' => 'Este número de factura/documento ya fue registrado para la estación.'])->withInput();
+        }
+
+        $supplier = Supplier::where('company_id', $request->user()->company_id)
+            ->whereKey($data['supplier_id'])
+            ->where('active', true)
+            ->firstOrFail();
+
+        $data['supplier_name'] = $supplier->trade_name ?: $supplier->legal_name;
+        $data['document_number'] = $data['invoice_number'];
+        $data['transport_cost'] = (float) ($data['transport_cost'] ?? 0);
+        $data['other_costs'] = (float) ($data['other_costs'] ?? 0);
+        $data['subtotal'] = round((float) $data['gallons_invoiced'] * (float) $data['unit_cost'], 2);
+        $data['total_cost'] = $data['subtotal'] + $data['transport_cost'] + $data['other_costs'];
+        $data['received_difference_gallons'] = (float) $data['gallons_received'] - (float) $data['gallons_invoiced'];
+
+        $tank = Tank::whereKey($purchase->tank_id)->lockForUpdate()->firstOrFail();
+
+        if ($purchase->status === 'approved') {
+            $diffGallons = (float) $data['gallons_received'] - (float) $purchase->gallons_received;
+            $currentTheoretical = (float) $inventory->theoreticalGallons($tank);
+            $newTheoretical = $currentTheoretical + $diffGallons;
+
+            if ($newTheoretical < 0 || $newTheoretical > (float) $tank->operational_capacity_gallons) {
+                return back()->withErrors(['gallons_received' => 'El ajuste en galones recibidos dejaría el inventario fuera de los límites operativos ('.$newTheoretical.' gal).'])->withInput();
+            }
+
+            $movement = InventoryMovement::where('reference_type', InventoryPurchase::class)
+                ->where('reference_id', $purchase->id)
+                ->first();
+            if ($movement) {
+                $incomingCost = (float) $data['total_cost'];
+                $movement->update([
+                    'quantity_gallons' => (float) $data['gallons_received'],
+                    'unit_cost' => (float) $data['gallons_received'] > 0 ? $incomingCost / (float) $data['gallons_received'] : 0,
+                    'observation' => 'Entrada por compra aprobada '.$data['invoice_number'].' (editada)',
+                ]);
+            }
+        }
+
+        $beforeData = $purchase->only([
+            'supplier_id', 'document_type', 'invoice_number', 'gallons_invoiced',
+            'gallons_received', 'unit_cost', 'total_cost', 'vehicle_plate',
+        ]);
+
+        $purchase->update([
+            'supplier_id' => $data['supplier_id'],
+            'supplier_name' => $data['supplier_name'],
+            'document_type' => $data['document_type'],
+            'invoice_number' => $data['invoice_number'],
+            'document_number' => $data['document_number'],
+            'invoice_date' => $data['invoice_date'],
+            'gallons_ordered' => $data['gallons_ordered'] ?? null,
+            'gallons_invoiced' => $data['gallons_invoiced'],
+            'gallons_received' => $data['gallons_received'],
+            'unit_cost' => $data['unit_cost'],
+            'transport_cost' => $data['transport_cost'],
+            'other_costs' => $data['other_costs'],
+            'subtotal' => $data['subtotal'],
+            'total_cost' => $data['total_cost'],
+            'received_difference_gallons' => $data['received_difference_gallons'],
+            'vehicle_plate' => $data['vehicle_plate'] ?? null,
+            'trip_number' => $data['trip_number'] ?? null,
+            'driver_name' => $data['driver_name'] ?? null,
+            'carrier_name' => $data['carrier_name'] ?? null,
+            'truck_seal' => $data['truck_seal'] ?? null,
+            'tank_before_gallons' => $data['tank_before_gallons'] ?? null,
+            'tank_after_gallons' => $data['tank_after_gallons'] ?? null,
+            'observation' => $data['observation'],
+        ]);
+
+        if ($request->hasFile('invoice_file')) {
+            $this->storePurchaseFile($request, $purchase, $request->file('invoice_file'), $data['document_type'], $audit, $uploads);
+        }
+
+        $audit->record($request, 'updated', 'purchases', $purchase, [
+            'before' => $beforeData,
+            'after' => $purchase->only(['supplier_id', 'document_type', 'invoice_number', 'gallons_invoiced', 'gallons_received', 'unit_cost', 'total_cost', 'vehicle_plate']),
+        ]);
+
+        return redirect()->route('purchases.index')->with('status', 'Compra '.$purchase->invoice_number.' actualizada correctamente.');
+    }
+
     public function storeAdjustment(Request $request, InventoryService $inventory, AuditService $audit)
     {
         $data = $request->validate(['tank_id' => ['required', 'exists:tanks,id'], 'quantity_gallons' => ['required', 'numeric', 'not_in:0'], 'reason' => ['required', 'string', 'max:150'], 'observation' => ['required', 'string', 'max:1000']]);
@@ -290,7 +407,7 @@ class InventoryController extends Controller
     public function uploadPurchaseDocument(Request $request, InventoryPurchase $purchase, AuditService $audit, SecureUploadService $uploads)
     {
         abort_unless($purchase->station_id === $request->user()->station_id, 403);
-        $allowedDocumentMimes = $uploads->pdfUploadsAllowed() ? 'pdf,jpg,jpeg,png' : 'jpg,jpeg,png';
+        $allowedDocumentMimes = $uploads->pdfUploadsAllowed() ? 'pdf,jpg,jpeg,png,webp' : 'jpg,jpeg,png,webp';
         $data = $request->validate(['document_type' => ['required', 'in:invoice,conduce,truck_photo,tank_photo,other'], 'document' => ['required', 'file', 'mimes:'.$allowedDocumentMimes, 'max:5120']]);
         $this->storePurchaseFile($request, $purchase, $data['document'], $data['document_type'], $audit, $uploads);
         return back()->with('status', 'Documento privado cargado correctamente.');
@@ -303,15 +420,19 @@ class InventoryController extends Controller
         abort_unless(str_starts_with($document->path, 'purchase-documents/'), 404);
         abort_unless(Storage::disk('local')->exists($document->path), 404);
 
+        $path = Storage::disk('local')->path($document->path);
+        $isImage = in_array($document->mime_type, ['image/jpeg', 'image/png', 'image/webp'], true);
+
         $headers = [
-            'Cache-Control' => 'private, no-store, max-age=0',
-            'Content-Security-Policy' => "default-src 'none'; sandbox",
+            'Cache-Control' => 'private, no-store, max-age=0, must-revalidate',
             'Cross-Origin-Resource-Policy' => 'same-origin',
             'X-Content-Type-Options' => 'nosniff',
         ];
-        $path = Storage::disk('local')->path($document->path);
+        if (! $isImage) {
+            $headers['Content-Security-Policy'] = "default-src 'none'; sandbox allow-scripts";
+        }
 
-        $response = in_array($document->mime_type, ['image/jpeg', 'image/png'], true)
+        $response = $isImage
             ? response()->file($path, $headers)
             : response()->download($path, $document->original_name, $headers);
         $response->headers->set('Cache-Control', 'private, no-store, max-age=0, must-revalidate');

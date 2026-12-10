@@ -117,7 +117,7 @@ class SystemUpdatesAndRoadmapTest extends TestCase
         $this->assertStringContainsString('Buscador Global', $items[2]['title']);
         $this->assertStringContainsString('Cotizaciones de gas propano en el punto de venta', $items[3]['title']);
         $this->assertStringContainsString('descuento en porcentaje', $items[3]['message']);
-        $this->assertSame('2026.11.05-v1.0.0.2', $data['revision']);
+        $this->assertSame('2026.11.13-v1.0.0.3', $data['revision']);
 
         $completedItems = $items->where('status', 'completed');
         $inProgressItems = $items->where('status', 'in_progress');
@@ -135,7 +135,7 @@ class SystemUpdatesAndRoadmapTest extends TestCase
         $this->assertStringContainsString('Facturación Electrónica DGII', $data['notice']);
     }
 
-    public function test_navbar_and_sidebar_contain_updates_trigger_and_version(): void
+    public function test_top_navbar_contains_updates_trigger_and_version_without_dashboard_banner(): void
     {
         $response = $this->actingAs($this->user)->get(route('dashboard'));
 
@@ -143,20 +143,15 @@ class SystemUpdatesAndRoadmapTest extends TestCase
         $response->assertSee('v' . config('app.version'));
         $response->assertSee('open-system-updates-btn');
         $response->assertSee('system-updates-modal');
-        $response->assertSee('dashboard-updates-banner');
-        $response->assertSee('dismiss-dashboard-banner');
+        $response->assertDontSee('dashboard-updates-banner');
+        $response->assertDontSee('dismiss-dashboard-banner');
         $response->assertSee('Novedades');
-        $response->assertSee('Nuevas Funciones Listas');
-        $response->assertSee('Facturación e-CF DGII');
-        $response->assertSee('Buscador Global (Ctrl+K)');
-        $response->assertSee('Diseño Responsivo y PWA');
-        $response->assertSee('Consulta de RNC DGII');
-        $response->assertSee('Cobro mensual de 30 días');
-        $response->assertSee('data-announce-updates="0"', false);
-        $response->assertSee('cotizaciones de gas propano en el punto de venta', false);
+        $response->assertSee('Novedades y Actualizaciones del Sistema');
+        $response->assertDontSee('Novedades y Mejoras');
+        $response->assertDontSee('Novedades &rarr;');
     }
 
-    public function test_login_opens_the_updates_notice_on_the_next_screen(): void
+    public function test_login_keeps_updates_available_without_opening_them_automatically(): void
     {
         $this->user->company->forceFill(['active' => true])->save();
 
@@ -168,10 +163,8 @@ class SystemUpdatesAndRoadmapTest extends TestCase
 
         $this->get(route('dashboard'))
             ->assertOk()
-            ->assertSee('data-announce-updates="1"', false);
-
-        $this->get(route('dashboard'))
-            ->assertOk()
-            ->assertSee('data-announce-updates="0"', false);
+            ->assertSee('open-system-updates-btn')
+            ->assertDontSee('data-announce-updates')
+            ->assertDontSee('dashboard-updates-banner');
     }
 }

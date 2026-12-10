@@ -246,11 +246,18 @@ class MSellerEcfService
             return null;
         }
 
+        $rnc = preg_replace('/\D+/', '', (string) $company->tax_id) ?? '';
+        $env = $this->resolveEnvironment($company);
+
         try {
             $response = Http::acceptJson()
                 ->withoutVerifying()
                 ->timeout(8)
-                ->get($baseUrl.'/');
+                ->get($baseUrl.'/', array_filter([
+                    'format' => 'json',
+                    'rnc' => $rnc !== '' ? $rnc : null,
+                    'env' => $env,
+                ]));
 
             if ($response->successful()) {
                 $data = $response->json();
@@ -454,6 +461,349 @@ class MSellerEcfService
     }
 
     /**
+     * Consulta los KPIs por entorno (eCF / CerteCF / TesteCF) y los últimos e-CF emitidos
+     * directamente desde el Motor e-CF (SellerNet .NET 8) sin consumir cuota comercial.
+     */
+    public function fetchDocumentsSummaryFromEngine(
+        Company $company,
+        ?string $filterEnv = null,
+        int $limit = 50,
+        ?string $statusFilter = null
+    ): array {
+        if (! $company->isSellerNetEngine() || ! $this->enabled($company)) {
+            return ['ok' => false, 'kpis' => null, 'items' => [], 'error' => 'No aplica para proveedor externo MSeller.'];
+        }
+
+        $routeEnv = $this->resolveEnvironment(
+            $company,
+            $filterEnv && $filterEnv !== 'all' ? $filterEnv : null
+        );
+        $targetFilter = $filterEnv ?: $routeEnv;
+        $rnc = preg_replace('/\D+/', '', (string) $company->tax_id) ?? '';
+
+        try {
+            $response = $this->requestEngineReadOnly(
+                'GET',
+                '/'.$routeEnv.'/documentos-ecf/resumen',
+                array_filter([
+                    'rnc' => $rnc !== '' ? $rnc : null,
+                    'filter_env' => $targetFilter,
+                    'limit' => max(1, min(200, $limit)),
+                    'status' => $statusFilter ?: null,
+                ], static fn ($v) => $v !== null && $v !== ''),
+                $company,
+                $routeEnv
+            );
+
+            $data = (array) $response->json();
+
+            return [
+                'ok' => true,
+                'kpis' => is_array($data['kpis'] ?? null) ? $data['kpis'] : null,
+                'items' => is_array($data['items'] ?? null) ? $data['items'] : [],
+                'certificate' => $data['certificate'] ?? null,
+                'certificate_configured' => (bool) ($data['certificateConfigured'] ?? false),
+                'tenant' => $data['tenant'] ?? null,
+                'pagination' => $data['pagination'] ?? null,
+                'error' => null,
+            ];
+        } catch (\Throwable $e) {
+            return [
+                'ok' => false,
+                'kpis' => null,
+                'items' => [],
+                'certificate' => null,
+                'certificate_configured' => false,
+                'tenant' => null,
+                'pagination' => null,
+                'error' => $e->getMessage(),
+            ];
+        }
+    }
+
+    /**
+     * Descarga el XML firmado (y metadatos) de un e-NCF directamente desde el Motor e-CF.
+     */
+    public function fetchSignedXmlFromEngine(Company $company, string $encf, ?string $environment = null): ?array
+    {
+        if (! $company->isSellerNetEngine() || ! $this->enabled($company)) {
+            return null;
+        }
+
+        $routeEnv = $this->resolveEnvironment($company, $environment && $environment !== 'all' ? $environment : null);
+        $rnc = preg_replace('/\D+/', '', (string) $company->tax_id) ?? '';
+
+        try {
+            $response = $this->requestEngineReadOnly(
+                'GET',
+                '/'.$routeEnv.'/documentos-ecf/xml',
+                array_filter([
+                    'ecf' => trim($encf),
+                    'rnc' => $rnc !== '' ? $rnc : null,
+                ]),
+                $company,
+                $routeEnv
+            );
+
+            $data = (array) $response->json();
+
+            return filled($data['encf'] ?? null) ? $data : null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * Sincroniza el entorno activo de una empresa hacia el Motor e-CF (SellerNet .NET 8)
+     * para mantener alineado el dashboard del motor con el entorno seleccionado en Master.
+     */
+    public function syncEnvironmentToEngine(Company $company, ?string $targetEnvironment = null): array
+    {
+        if (! $company->isSellerNetEngine() || ! $this->enabled($company)) {
+            return ['ok' => false, 'skipped' => true, 'message' => 'No aplica para proveedor externo MSeller.'];
+        }
+
+        $targetEnv = $this->resolveEnvironment($company, $targetEnvironment);
+        $rnc = preg_replace('/\D+/', '', (string) $company->tax_id) ?? '';
+        if ($rnc === '') {
+            return ['ok' => false, 'skipped' => true, 'message' => 'La empresa no tiene RNC válido configurado.'];
+        }
+
+        try {
+            $response = $this->requestEngineReadOnly(
+                'POST',
+                '/'.$targetEnv.'/documentos-ecf/environment',
+                [
+                    'rnc' => $rnc,
+                    'environment' => $targetEnv,
+                    'legalName' => $company->legal_name ?: $company->trade_name,
+                ],
+                $company,
+                $targetEnv
+            );
+
+            $data = (array) $response->json();
+
+            return [
+                'ok' => (bool) ($data['ok'] ?? true),
+                'environment' => (string) ($data['environment'] ?? $targetEnv),
+                'message' => (string) ($data['message'] ?? "Entorno sincronizado en Motor e-CF ({$targetEnv})."),
+            ];
+        } catch (\Throwable $e) {
+            return [
+                'ok' => false,
+                'environment' => $targetEnv,
+                'message' => $e->getMessage(),
+            ];
+        }
+    }
+
+    /**
+     * Sincroniza e importa en la base de datos de Laravel los comprobantes emitidos
+     * registrados en el Motor e-CF para el entorno indicado (o todos).
+     *
+     * @return array{ok: bool, synced: int, created: int, updated: int, kpis: ?array, message: string}
+     */
+    public function syncDocumentsFromEngine(Company $company, ?string $filterEnv = 'all', int $limit = 100): array
+    {
+        $summary = $this->fetchDocumentsSummaryFromEngine($company, $filterEnv, $limit);
+        if (! ($summary['ok'] ?? false)) {
+            return [
+                'ok' => false,
+                'synced' => 0,
+                'created' => 0,
+                'updated' => 0,
+                'kpis' => null,
+                'message' => (string) ($summary['error'] ?? 'No fue posible consultar el Motor e-CF.'),
+            ];
+        }
+
+        $created = 0;
+        $updated = 0;
+
+        foreach ((array) ($summary['items'] ?? []) as $item) {
+            $encf = trim((string) ($item['encf'] ?? ''));
+            $env = trim((string) ($item['environment'] ?? ($filterEnv !== 'all' ? $filterEnv : $company->activeMsellerEnvironment())));
+            if ($encf === '' || $env === '') {
+                continue;
+            }
+
+            $tipoInt = (int) ($item['tipoEcf'] ?? 0);
+            $docType = $tipoInt > 0
+                ? 'E'.str_pad((string) $tipoInt, 2, '0', STR_PAD_LEFT)
+                : (strlen($encf) >= 3 ? substr($encf, 0, 3) : 'E32');
+
+            $rawStatus = (string) ($item['status'] ?? '');
+            $mappedStatus = $this->mapEngineStatusToLocal($rawStatus);
+            $secCode = trim((string) ($item['securityCode'] ?? ''));
+            $signedDateStr = trim((string) ($item['signedDate'] ?? ''));
+            $createdAt = $this->parseEngineDateTime($item['createdAt'] ?? null);
+            $updatedAt = $this->parseEngineDateTime($item['updatedAt'] ?? null) ?? $createdAt;
+
+            $existing = \App\Models\EcfDocument::query()
+                ->where('company_id', $company->id)
+                ->where('environment', $env)
+                ->where('encf', $encf)
+                ->first();
+
+            $attributes = [
+                'document_type' => $docType,
+                'internal_track_id' => $item['internalTrackId'] ?? $existing?->internal_track_id,
+                'dgii_track_id' => $item['dgiiTrackId'] ?? $existing?->dgii_track_id,
+                'qr_url' => $item['qrUrl'] ?? $existing?->qr_url,
+                'signed_date' => $signedDateStr !== '' ? $signedDateStr : $existing?->signed_date,
+                'status' => $mappedStatus,
+                'mseller_status' => $rawStatus !== '' ? $rawStatus : $existing?->mseller_status,
+                'dgii_messages' => is_array($item['messages'] ?? null) ? $item['messages'] : $existing?->dgii_messages,
+                'last_error' => \App\Models\EcfDocument::formatResponseDiagnostics($item)
+                    ?? ($mappedStatus === 'accepted' ? null : $existing?->last_error),
+                'sent_at' => $existing?->sent_at ?? $createdAt,
+                'accepted_at' => in_array($mappedStatus, ['accepted', 'accepted_conditional'], true)
+                    ? ($existing?->accepted_at ?? $updatedAt ?? now())
+                    : $existing?->accepted_at,
+                'rejected_at' => in_array($mappedStatus, ['rejected', 'error'], true)
+                    ? ($existing?->rejected_at ?? $updatedAt ?? now())
+                    : $existing?->rejected_at,
+            ];
+
+            if (! empty($item['hasSignedXml']) && blank($existing?->signed_xml)) {
+                $xmlData = $this->fetchSignedXmlFromEngine($company, $encf, $env);
+                if (filled($xmlData['signedXml'] ?? null)) {
+                    $attributes['signed_xml'] = (string) $xmlData['signedXml'];
+                }
+            }
+
+            if ($existing) {
+                if (blank($existing->security_code) && $secCode !== '') {
+                    $attributes['security_code'] = $secCode;
+                }
+                $existing->update($attributes);
+                $updated++;
+            } else {
+                $attributes['company_id'] = $company->id;
+                $attributes['environment'] = $env;
+                $attributes['encf'] = $encf;
+                if ($secCode !== '') {
+                    $attributes['security_code'] = $secCode;
+                }
+                $createdDoc = \App\Models\EcfDocument::create($attributes);
+                if ($createdAt) {
+                    $createdDoc->timestamps = false;
+                    $createdDoc->created_at = $createdAt;
+                    $createdDoc->updated_at = $updatedAt ?? $createdAt;
+                    $createdDoc->saveQuietly();
+                }
+                $created++;
+            }
+        }
+
+        return [
+            'ok' => true,
+            'synced' => $created + $updated,
+            'created' => $created,
+            'updated' => $updated,
+            'kpis' => $summary['kpis'],
+            'message' => 'Sincronizados '.($created + $updated)." comprobantes desde el Motor e-CF ({$created} nuevos, {$updated} actualizados).",
+        ];
+    }
+
+    private function mapEngineStatusToLocal(string $rawStatus): string
+    {
+        $normalized = mb_strtolower(trim($rawStatus));
+        if (str_contains($normalized, 'condicional')) {
+            return 'accepted_conditional';
+        }
+        if (str_contains($normalized, 'aceptado') || str_contains($normalized, 'válido') || str_contains($normalized, 'valido')) {
+            return 'accepted';
+        }
+        if (str_contains($normalized, 'rechaz') || str_contains($normalized, 'error')) {
+            return 'rejected';
+        }
+        if (str_contains($normalized, 'cola') || str_contains($normalized, 'proceso') || str_contains($normalized, 'enviado')) {
+            return 'received';
+        }
+
+        return 'received';
+    }
+
+    private function parseEngineDateTime(mixed $value): ?Carbon
+    {
+        if (! filled($value)) {
+            return null;
+        }
+
+        try {
+            return Carbon::parse((string) $value);
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    private function resolveAnyApiKey(?Company $company, string $preferredEnv): ?string
+    {
+        $candidates = [
+            $this->resolveApiKey($company, $preferredEnv),
+            $company?->activeMsellerApiKey('CerteCF'),
+            $company?->activeMsellerApiKey('TesteCF'),
+            $company?->activeMsellerApiKey('eCF'),
+        ];
+
+        foreach ($candidates as $candidate) {
+            if (filled($candidate)) {
+                return (string) $candidate;
+            }
+        }
+
+        return null;
+    }
+
+    private function requestEngineReadOnly(
+        string $method,
+        string $path,
+        array $query,
+        Company $company,
+        string $environment,
+        int $timeoutSeconds = 0
+    ): Response {
+        $timeout = $timeoutSeconds > 0 ? $timeoutSeconds : (int) config('services.mseller.timeout', 12);
+        $url = $this->baseUrl($company).$path;
+        $apiKey = $this->resolveAnyApiKey($company, $environment);
+        $rnc = preg_replace('/\D+/', '', (string) $company->tax_id) ?? '';
+
+        $send = function (bool $forceRefresh) use ($method, $url, $query, $company, $timeout, $environment, $apiKey, $rnc): Response {
+            $token = null;
+            try {
+                $token = $this->token($company, $environment, $forceRefresh);
+            } catch (\Throwable $e) {
+                if (blank($apiKey)) {
+                    throw $e;
+                }
+            }
+
+            $headers = array_filter([
+                'Authorization' => $token ? 'Bearer '.$token : null,
+                'X-API-KEY' => $apiKey ?: null,
+                'X-Tenant-Rnc' => $rnc !== '' ? $rnc : null,
+            ]);
+
+            $client = Http::acceptJson()->withoutVerifying()->timeout($timeout)->withHeaders($headers);
+
+            return strtoupper($method) === 'GET'
+                ? $client->get($url, $query)
+                : $client->asJson()->send($method, $url, ['json' => $query]);
+        };
+
+        $response = $send(false);
+        if ($response->status() === 401) {
+            $response = $send(true);
+        }
+
+        $this->throwIfFailed($response, $company);
+
+        return $response;
+    }
+
+    /**
      * Ejecuta petición autenticada con Bearer + X-API-KEY, reintentando 1 vez en 401
      * y contabilizando el consumo técnico mensual UTC por empresa.
      *
@@ -478,7 +828,7 @@ class MSellerEcfService
                 'X-API-KEY' => $apiKey,
             ];
 
-            $client = Http::acceptJson()->timeout($timeout)->withHeaders($headers);
+            $client = Http::acceptJson()->withoutVerifying()->timeout($timeout)->withHeaders($headers);
 
             return strtoupper($method) === 'GET'
                 ? $client->get($url, $payloadOrQuery)
@@ -514,7 +864,7 @@ class MSellerEcfService
                 'Authorization' => 'Bearer '.$this->token($company, $environment, $forceRefresh),
             ];
 
-            $client = Http::acceptJson()->timeout($timeout)->withHeaders($headers);
+            $client = Http::acceptJson()->withoutVerifying()->timeout($timeout)->withHeaders($headers);
 
             return strtoupper($method) === 'GET'
                 ? $client->get($url, $payloadOrQuery)
@@ -627,6 +977,35 @@ class MSellerEcfService
         Cache::put($cacheKey, $token, now()->addMinutes(45));
 
         return $token;
+    }
+
+    /**
+     * Consulta en lote el estado oficial ante la DGII usando el motor propio.
+     *
+     * @param  array<int, array<string, mixed>>  $items
+     * @return array<string, mixed>
+     */
+    public function reconcileDocumentStatusesFromEngine(Company $company, string $environment, array $items): array
+    {
+        $env = $this->resolveEnvironment($company, $environment);
+        $this->assertConfigured($company, $env);
+
+        $rnc = preg_replace('/\D+/', '', (string) $company->tax_id) ?? '';
+        $response = $this->requestEngineReadOnly(
+            'POST',
+            '/'.$env.'/documentos-ecf/status/batch',
+            [
+                'rnc' => $rnc,
+                'items' => array_values($items),
+            ],
+            $company,
+            $env,
+            35
+        );
+
+        $decoded = $response->json();
+
+        return is_array($decoded) ? $decoded : [];
     }
 
     private function resolveApiKey(?Company $company, string $environment): ?string

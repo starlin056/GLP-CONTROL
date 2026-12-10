@@ -10,6 +10,8 @@ use App\Models\Invoice;
 use App\Models\InvoiceTemplate;
 use App\Models\User;
 use Carbon\Carbon;
+use Dompdf\Dompdf;
+use Dompdf\Options;
 use Endroid\QrCode\Color\Color;
 use Endroid\QrCode\Encoding\Encoding;
 use Endroid\QrCode\ErrorCorrectionLevel;
@@ -111,6 +113,7 @@ class InvoiceService
                 'customer_type' => $data['customer_type'] ?? 'consumer',
                 'customer_tax_profile_id' => $data['customer_tax_profile_id'] ?? null,
                 'customer_address' => $data['customer_address'] ?? null,
+                'customer_email' => filled($data['customer_email'] ?? null) ? trim((string) $data['customer_email']) : null,
                 'customer_trade_name' => $data['customer_trade_name'] ?? null,
                 'customer_tax_status' => $data['customer_tax_status'] ?? null,
                 'subtotal' => round((float) ($data['subtotal'] ?? 0), 2),
@@ -335,36 +338,164 @@ class InvoiceService
         ];
     }
 
+    public function documentLabel(Invoice $invoice): string
+    {
+        return match (strtoupper((string) $invoice->document_type)) {
+            'E31' => 'Factura de Crédito Fiscal Electrónico',
+            'E32' => 'Factura de Consumo Electrónica',
+            'E33' => 'Nota de Débito Electrónica',
+            'E34' => 'Nota de Crédito Electrónica',
+            'E41' => 'Comprobante de Compras Electrónico',
+            'E43' => 'Comprobante para Gastos Menores Electrónico',
+            'E44' => 'Comprobante para Regímenes Especiales Electrónico',
+            'E45' => 'Comprobante Gubernamental Electrónico',
+            'E46' => 'Comprobante para Exportaciones Electrónico',
+            'E47' => 'Comprobante para Pagos al Exterior Electrónico',
+            'B01' => 'Factura de crédito fiscal',
+            'B02' => 'Factura de consumo',
+            'B04' => 'Nota de crédito (Contingencia)',
+            'B14' => 'Regímenes Especiales',
+            'B15' => 'Factura gubernamental',
+            default => (string) $invoice->document_type,
+        };
+    }
+
+    public function ncfPrefix(Invoice $invoice): string
+    {
+        return $invoice->isElectronic() ? 'e-NCF' : 'NCF';
+    }
+
+    /**
+     * Retorna la fecha de vencimiento de secuencia según normativa DGII.
+     * En Facturas de Consumo Electrónicas (E32) se omite por disposición DGII.
+     */
+    public function fiscalExpirationDate(Invoice $invoice): ?Carbon
+    {
+        $docType = strtoupper((string) $invoice->document_type);
+        if ($docType === 'E32') {
+            return null;
+        }
+
+        if ($invoice->fiscal_authorization_id) {
+            $invoice->loadMissing('fiscalAuthorization');
+        }
+        $invoice->loadMissing('ecfDocument');
+
+        $candidates = [
+            $invoice->fiscalAuthorization?->valid_until,
+            data_get($invoice->additional_ecf_data, 'fecha_vencimiento_secuencia'),
+            data_get($invoice->ecfDocument?->document_payload, 'ECF.Encabezado.IdDoc.FechaVencimientoSecuencia'),
+        ];
+
+        foreach ($candidates as $rawDate) {
+            if ($rawDate instanceof \DateTimeInterface) {
+                return Carbon::instance($rawDate);
+            }
+
+            $value = trim((string) ($rawDate ?? ''));
+            if ($value === '') {
+                continue;
+            }
+
+            try {
+                if (preg_match('/^\d{2}-\d{2}-\d{4}$/', $value)) {
+                    return Carbon::createFromFormat('d-m-Y', $value);
+                }
+
+                return Carbon::parse($value);
+            } catch (\Throwable) {
+                continue;
+            }
+        }
+
+        return null;
+    }
+
+    public function formattedFiscalExpirationDate(Invoice $invoice): ?string
+    {
+        return $this->fiscalExpirationDate($invoice)?->format('d-m-Y');
+    }
+
+    private ?Options $riDompdfOptions = null;
+
+    public function renderRiPdf(Invoice $invoice, ?EcfDocument $ecfDoc = null, ?array $templateSettings = null): string
+    {
+        $invoice->loadMissing(['company', 'items', 'ecfDocument', 'referencedInvoice', 'fiscalAuthorization', 'template']);
+        $ecfDoc ??= $invoice->ecfDocument;
+        $qrUrl = $ecfDoc?->qr_url ?: $this->officialQrUrl($invoice);
+        $qrDataUri = $this->qrDataUriCompact($qrUrl);
+        $templateSettings ??= $this->templateSettings($invoice);
+        $expirationDate = $this->formattedFiscalExpirationDate($invoice);
+        $documentLabel = $this->documentLabel($invoice);
+        $ncfPrefix = $this->ncfPrefix($invoice);
+
+        $html = view('invoices.ri_pdf', compact(
+            'invoice',
+            'ecfDoc',
+            'qrDataUri',
+            'templateSettings',
+            'expirationDate',
+            'documentLabel',
+            'ncfPrefix'
+        ))->render();
+
+        if ($this->riDompdfOptions === null) {
+            $tempDir = storage_path('app/dompdf');
+            if (! is_dir($tempDir)) {
+                mkdir($tempDir, 0755, true);
+            }
+
+            $options = new Options();
+            $options->set('isRemoteEnabled', false);
+            $options->set('defaultFont', 'Helvetica');
+            $options->set('tempDir', $tempDir);
+            $options->set('fontDir', $tempDir);
+            $options->set('fontCache', $tempDir);
+            $this->riDompdfOptions = $options;
+        }
+
+        $dompdf = new Dompdf($this->riDompdfOptions);
+        $dompdf->loadHtml($html, 'UTF-8');
+        $dompdf->setPaper('letter', 'portrait');
+        $dompdf->render();
+
+        return $dompdf->output();
+    }
+
     public function qrDataUri(string $url): string
     {
-        $qrCode = new QrCode(
-            data: $url,
-            encoding: new Encoding('UTF-8'),
-            errorCorrectionLevel: ErrorCorrectionLevel::High,
-            size: 300,
-            margin: 10,
-            roundBlockSizeMode: RoundBlockSizeMode::Margin,
-            foregroundColor: new Color(0, 0, 0),
-            backgroundColor: new Color(255, 255, 255),
-        );
+        return $this->buildQrDataUri($url, 360, 16);
+    }
 
-        return (new PngWriter())->write($qrCode)->getDataUri();
+    public function qrDataUriCompact(string $url): string
+    {
+        return $this->buildQrDataUri($url, 180, 8);
     }
 
     public function qrPng(string $url): string
     {
+        return $this->buildQrResult($url, 500, 16)->getString();
+    }
+
+    private function buildQrDataUri(string $url, int $size, int $margin): string
+    {
+        return $this->buildQrResult($url, $size, $margin)->getDataUri();
+    }
+
+    private function buildQrResult(string $url, int $size, int $margin): \Endroid\QrCode\Writer\Result\ResultInterface
+    {
         $qrCode = new QrCode(
             data: $url,
             encoding: new Encoding('UTF-8'),
-            errorCorrectionLevel: ErrorCorrectionLevel::High,
-            size: 500,
-            margin: 16,
+            errorCorrectionLevel: ErrorCorrectionLevel::Medium,
+            size: $size,
+            margin: $margin,
             roundBlockSizeMode: RoundBlockSizeMode::Margin,
             foregroundColor: new Color(0, 0, 0),
             backgroundColor: new Color(255, 255, 255),
         );
 
-        return (new PngWriter())->write($qrCode)->getString();
+        return (new PngWriter())->write($qrCode);
     }
 
     public function createCreditNote(Invoice $originalInvoice, User $user, string $reason): ?Invoice

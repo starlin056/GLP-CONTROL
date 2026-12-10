@@ -34,6 +34,22 @@ class EcfValidationService
             ]);
         }
 
+        // CantidadItem is limited to two decimal places by the DGII e-CF format.
+        // Reject quantities that would round to zero before an e-NCF is reserved.
+        if (str_starts_with($type, 'E')) {
+            foreach ($data['items'] ?? [] as $index => $item) {
+                if (! is_array($item) || ! isset($item['quantity']) || ! is_numeric($item['quantity'])) {
+                    continue;
+                }
+
+                if (round((float) $item['quantity'], 2, PHP_ROUND_HALF_UP) <= 0) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.quantity" => 'La cantidad del ítem debe ser al menos 0.01 para representarse con los dos decimales permitidos por DGII.',
+                    ]);
+                }
+            }
+        }
+
         // Si el contribuyente ya es emisor electrónico en producción, bloquear Serie B salvo contingencia excepcional activa (15 días)
         if (str_starts_with($type, 'B') && $company->isElectronicIssuerInProduction()) {
             if ($company->contingency_mode !== 'serie_b_15d') {

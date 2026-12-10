@@ -13,7 +13,7 @@
                  data-ends-at="{{ $licenseHealth['ends_at_timestamp'] ?? '' }}"
                  data-starts-at="{{ $licenseHealth['starts_at_timestamp'] ?? '' }}"
                  data-is-expired="{{ $licenseHealth['is_expired'] ? '1' : '0' }}">
-                <button id="license-menu-button" type="button" class="group flex max-w-[11rem] items-center gap-1.5 rounded-full border {{ $licenseHealth['pill_container_class'] }} px-2 py-1.5 text-xs font-bold transition shadow-xs hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:max-w-none sm:gap-2 sm:px-3 btn-touch-target" aria-expanded="false" aria-controls="license-popover" aria-label="Estado de licencia: {{ $licenseHealth['countdown_text'] }} ({{ round($licenseHealth['progress_percent']) }}% restante)">
+                <button id="license-menu-button" type="button" class="group flex max-w-[17rem] items-center gap-1.5 rounded-full border {{ $licenseHealth['pill_container_class'] }} px-2 py-1.5 text-xs font-bold transition shadow-xs hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:max-w-none sm:gap-2 sm:px-3 btn-touch-target" aria-expanded="false" aria-controls="license-popover" aria-label="Estado de licencia: {{ $licenseHealth['countdown_text'] }} ({{ round($licenseHealth['progress_percent']) }}% restante)">
                     {{-- Círculo dinámico de progreso SVG que se va vaciando conforme pasan los días --}}
                     <span class="relative flex items-center justify-center flex-none">
                         <svg class="h-[18px] w-[18px] -rotate-90 flex-none" viewBox="0 0 24 24" aria-hidden="true">
@@ -28,6 +28,12 @@
                         <span class="sr-only {{ $licenseHealth['ring_class'] }}"></span>
                     </span>
                     <span id="license-countdown-text" class="{{ $licenseHealth['text_class'] }} max-[480px]:hidden truncate tracking-tight font-bold">{{ $licenseHealth['countdown_text'] }}</span>
+                    @if(isset($licenseHealth['fiscal_usage']))
+                        <span class="inline-flex items-center gap-1 rounded-full bg-slate-200/80 px-2 py-0.5 text-[11px] font-black text-slate-800 max-[540px]:hidden" title="Comprobantes fiscales válidos DGII este ciclo: {{ $licenseHealth['fiscal_usage']['used'] }} de {{ $licenseHealth['fiscal_usage']['included'] }}">
+                            <span class="h-1.5 w-1.5 rounded-full {{ $licenseHealth['fiscal_usage']['is_limit_reached'] ? 'bg-rose-500' : 'bg-emerald-500' }}"></span>
+                            <span>{{ number_format($licenseHealth['fiscal_usage']['used']) }}/{{ number_format($licenseHealth['fiscal_usage']['included']) }} e-CF</span>
+                        </span>
+                    @endif
                 </button>
                 <div id="license-popover" class="absolute right-0 mt-2 hidden w-[min(22rem,calc(100vw-1rem))] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl z-40">
                     <div class="border-b border-slate-100 bg-slate-50/80 p-4">
@@ -70,6 +76,38 @@
                             <span>Asientos en uso:</span>
                             <span class="font-bold text-slate-700">{{ $licenseHealth['occupied_seats'] }} / {{ $licenseHealth['max_users'] }} usuarios</span>
                         </div>
+
+                        {{-- Cupo de e-CF del plan ante la DGII --}}
+                        @if(isset($licenseHealth['fiscal_usage']))
+                            @php($fu = $licenseHealth['fiscal_usage'])
+                            <div class="rounded-xl border border-blue-100 bg-gradient-to-br from-blue-50/70 to-indigo-50/40 p-3 space-y-2">
+                                <div class="flex items-center justify-between text-xs">
+                                    <span class="font-bold text-slate-800 flex items-center gap-1.5">
+                                        <span class="text-blue-600">🧾</span> e-CF del Plan (DGII):
+                                    </span>
+                                    <span class="font-black {{ $fu['is_limit_reached'] ? 'text-rose-600' : 'text-slate-900' }} text-sm">
+                                        {{ number_format($fu['used']) }} / {{ number_format($fu['included']) }}
+                                    </span>
+                                </div>
+                                <div class="h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                                    <div class="h-full rounded-full transition-all duration-500 {{ $fu['is_limit_reached'] ? 'bg-rose-500' : ($fu['included_percent'] >= 80 ? 'bg-amber-500' : 'bg-emerald-500') }}"
+                                         style="width: {{ $fu['included_percent'] }}%"></div>
+                                </div>
+                                <div class="flex items-center justify-between text-[11px]">
+                                    <span class="text-slate-600">Disponibles: <strong class="text-slate-900 font-bold">{{ number_format($fu['remaining']) }}</strong> e-CF</span>
+                                    @if($fu['extra'] > 0)
+                                        <span class="font-black text-rose-600">+{{ number_format($fu['extra']) }} excedente(s)</span>
+                                    @else
+                                        <span class="text-slate-400 text-[10px]">Reinicia a 0 al renovar</span>
+                                    @endif
+                                </div>
+                                @if($fu['warning_message'])
+                                    <p class="rounded-lg bg-amber-100/80 border border-amber-200 p-2 text-[10px] font-semibold text-amber-900">
+                                        {{ $fu['warning_message'] }}
+                                    </p>
+                                @endif
+                            </div>
+                        @endif
                     </div>
                     <div class="border-t border-slate-100 bg-slate-50 p-3">
                         <a href="{{ route('license.pay') }}" class="block w-full rounded-xl bg-blue-600 px-4 py-2.5 text-center text-xs font-bold text-white shadow-xs transition hover:bg-blue-700">
@@ -127,7 +165,6 @@
             <div id="profile-menu" class="absolute right-0 mt-2 hidden w-56 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
                 <div class="border-b border-slate-100 px-3 py-2"><p class="font-semibold">{{ auth()->user()->name }}</p><p class="text-xs text-slate-500">{{ auth()->user()->role_label }}</p></div>
                 <a href="{{ route('profile') }}" class="flex items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-slate-50"><x-icon name="profile" class="h-4 w-4"/>Mi perfil</a>
-                <button type="button" class="open-system-updates-btn flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-indigo-700 transition hover:bg-indigo-50 cursor-pointer"><x-icon name="notification" class="h-4 w-4 text-indigo-600"/>Novedades y Mejoras</button>
                 <a href="{{ route('user-manual.index') }}" class="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 transition hover:bg-slate-50 hover:text-blue-600"><x-icon name="manual" class="h-4 w-4 text-emerald-600"/>Manual de usuario</a>
                 <form method="post" action="{{ route('logout') }}">@csrf<button class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50"><x-icon name="logout" class="h-4 w-4"/>Cerrar sesión</button></form>
             </div>

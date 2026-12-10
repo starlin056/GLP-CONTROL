@@ -110,7 +110,9 @@ class SendEcfDocument implements ShouldQueue
                 'accepted_at' => in_array($mapped['status'], ['accepted', 'accepted_conditional'], true) ? now() : $ecf->accepted_at,
                 'rejected_at' => $isRejected ? now() : $ecf->rejected_at,
                 'is_contingency' => false,
-                'last_error' => $isRejected ? (string) ($response['message'] ?? $response['error'] ?? 'Documento rechazado por DGII.') : null,
+                'last_error' => ($isRejected || $mapped['status'] === 'accepted_conditional')
+                    ? (EcfDocument::formatResponseDiagnostics($response) ?? ($isRejected ? 'Documento rechazado por DGII.' : null))
+                    : null,
             ]);
 
             if ($ecf->invoice && $ecf->invoice->is_contingency) {

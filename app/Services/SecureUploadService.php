@@ -25,13 +25,13 @@ class SecureUploadService
         }
 
         $mime = (new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes) ?: 'application/octet-stream';
-        if (in_array($mime, ['image/jpeg', 'image/png'], true)) {
+        if (in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true)) {
             [$bytes, $mime] = $this->sanitizeImage($bytes, $mime);
         } elseif ($mime === 'application/pdf' && $allowPdf && $this->pdfUploadsAllowed()) {
             $this->validatePdf($bytes);
         } else {
             throw ValidationException::withMessages([
-                'document' => 'Solo se aceptan imágenes JPG/PNG'.($allowPdf ? ' o PDF' : '').' válidos.',
+                'document' => 'Solo se aceptan imágenes JPG/PNG/WEBP'.($allowPdf ? ' o PDF' : '').' válidos.',
             ]);
         }
 
@@ -39,6 +39,7 @@ class SecureUploadService
         $extension = match ($mime) {
             'image/jpeg' => 'jpg',
             'image/png' => 'png',
+            'image/webp' => 'webp',
             'application/pdf' => 'pdf',
             default => throw new RuntimeException('Tipo de archivo inesperado.'),
         };
@@ -68,7 +69,11 @@ class SecureUploadService
         }
 
         ob_start();
-        $written = $mime === 'image/png' ? imagepng($image, null, 8) : imagejpeg($image, null, 90);
+        $written = match ($mime) {
+            'image/png' => imagepng($image, null, 8),
+            'image/webp' => function_exists('imagewebp') ? imagewebp($image, null, 85) : imagejpeg($image, null, 90),
+            default => imagejpeg($image, null, 90),
+        };
         $sanitized = ob_get_clean();
         imagedestroy($image);
 
