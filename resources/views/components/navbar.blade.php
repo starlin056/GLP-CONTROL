@@ -122,14 +122,6 @@
                 <span>Master SaaS</span>
             </div>
         @endif
-        <button type="button" class="open-system-updates-btn relative inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-indigo-200/90 bg-indigo-50/70 px-2.5 text-xs font-bold text-indigo-700 shadow-xs transition hover:bg-indigo-100/80 hover:border-indigo-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 cursor-pointer" title="Ver Novedades y Próximas Mejoras del Sistema" aria-label="Ver Novedades del Sistema">
-            <span class="relative flex h-2 w-2 flex-none">
-                <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75"></span>
-                <span class="relative inline-flex rounded-full h-2 w-2 bg-indigo-600"></span>
-            </span>
-            <span class="hidden 2xl:inline">Novedades</span>
-            <span class="hidden rounded bg-indigo-600/10 px-1 py-0.2 text-[10px] font-black text-indigo-700 xl:inline">v{{ config('app.version') }}</span>
-        </button>
         <div class="relative">
             <button id="global-search-button" type="button" class="grid h-10 w-10 place-items-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" aria-expanded="false" aria-controls="global-search-panel" aria-label="Buscar">
                 <x-icon name="search" class="h-5 w-5"/>

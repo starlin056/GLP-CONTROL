@@ -109,6 +109,5 @@
     </div>
     <div id="sidebar-overlay" class="fixed inset-0 z-30 bg-slate-950/60 opacity-0 pointer-events-none transition-opacity duration-300 ease-out backdrop-blur-[2px] xl:hidden" aria-hidden="true"></div>
     @include('components.pwa-install')
-    @include('components.system-updates-modal')
 </body>
 </html>

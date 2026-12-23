@@ -135,23 +135,20 @@ class SystemUpdatesAndRoadmapTest extends TestCase
         $this->assertStringContainsString('Facturación Electrónica DGII', $data['notice']);
     }
 
-    public function test_top_navbar_contains_updates_trigger_and_version_without_dashboard_banner(): void
+    public function test_top_navbar_hides_updates_trigger_and_keeps_version_without_dashboard_banner(): void
     {
         $response = $this->actingAs($this->user)->get(route('dashboard'));
 
         $response->assertOk();
         $response->assertSee('v' . config('app.version'));
-        $response->assertSee('open-system-updates-btn');
-        $response->assertSee('system-updates-modal');
+        $response->assertDontSee('open-system-updates-btn');
         $response->assertDontSee('dashboard-updates-banner');
         $response->assertDontSee('dismiss-dashboard-banner');
-        $response->assertSee('Novedades');
-        $response->assertSee('Novedades y Actualizaciones del Sistema');
         $response->assertDontSee('Novedades y Mejoras');
         $response->assertDontSee('Novedades &rarr;');
     }
 
-    public function test_login_keeps_updates_available_without_opening_them_automatically(): void
+    public function test_login_does_not_open_updates_automatically_or_show_navbar_button(): void
     {
         $this->user->company->forceFill(['active' => true])->save();
 
@@ -163,7 +160,7 @@ class SystemUpdatesAndRoadmapTest extends TestCase
 
         $this->get(route('dashboard'))
             ->assertOk()
-            ->assertSee('open-system-updates-btn')
+            ->assertDontSee('open-system-updates-btn')
             ->assertDontSee('data-announce-updates')
             ->assertDontSee('dashboard-updates-banner');
     }
