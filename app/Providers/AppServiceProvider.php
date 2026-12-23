@@ -90,7 +90,14 @@ class AppServiceProvider extends ServiceProvider
             $view->with('currentStation', $user?->station);
 
             if ($user && ! $user->is_master && $user->company_id) {
-                $licenseHealth = app(\App\Services\LicenseService::class)->getCompanyLicenseHealth($user->company_id);
+                $cacheKey = '_license_health_company_'.(int) $user->company_id;
+                $request = app()->bound('request') ? request() : null;
+                if ($request && $request->attributes->has($cacheKey)) {
+                    $licenseHealth = $request->attributes->get($cacheKey);
+                } else {
+                    $licenseHealth = app(\App\Services\LicenseService::class)->getCompanyLicenseHealth($user->company_id);
+                    $request?->attributes->set($cacheKey, $licenseHealth);
+                }
                 $view->with('licenseHealth', $licenseHealth);
             } else {
                 $view->with('licenseHealth', null);

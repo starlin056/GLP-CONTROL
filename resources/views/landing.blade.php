@@ -39,7 +39,7 @@
     <link rel="icon" type="image/svg+xml" href="{{ asset('favicon.svg') }}">
     <link rel="alternate icon" href="{{ asset('favicon.svg') }}">
     @include('components.pwa-head')
-    @vite(['resources/css/app.css'])
+    @vite(['resources/css/landing.css'])
     <script type="application/ld+json" nonce="{{ $cspNonce ?? '' }}">
     {!! json_encode([
         '@context' => 'https://schema.org',

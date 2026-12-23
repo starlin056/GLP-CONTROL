@@ -41,26 +41,30 @@ class GlobalSearchService
             $groups[] = ['key' => 'screens', 'label' => 'Pantallas', 'items' => $screens];
         }
 
-        $recordGroups = [
-            ['key' => 'customers', 'label' => 'Clientes', 'permission' => 'customers.view', 'module' => 'customers', 'items' => $this->searchCommercialCustomers($user, $needle)],
-            ['key' => 'tax_profiles', 'label' => 'Perfiles fiscales', 'permission' => 'sales.view', 'module' => 'sales', 'items' => $this->searchCustomers($companyId, $needle)],
-            ['key' => 'sales', 'label' => 'Ventas', 'permission' => 'sales.view', 'module' => 'sales', 'items' => $this->searchSales($user, $needle)],
-            ['key' => 'invoices', 'label' => 'Facturas', 'permission' => 'invoice_control.view', 'module' => 'invoice_control', 'items' => $this->searchInvoices($user, $needle)],
-            ['key' => 'suppliers', 'label' => 'Proveedores', 'permission' => 'suppliers.view', 'module' => 'suppliers', 'items' => $this->searchSuppliers($companyId, $needle)],
-            ['key' => 'purchases', 'label' => 'Compras', 'permission' => 'purchases.view', 'module' => 'purchases', 'items' => $this->searchPurchases($user, $needle)],
-            ['key' => 'dispensers', 'label' => 'Dispensadores', 'permission' => 'dispensers.view', 'module' => 'dispensers', 'items' => $this->searchDispensers($user, $needle)],
-            ['key' => 'users', 'label' => 'Usuarios', 'permission' => 'users.view', 'module' => 'users', 'items' => $this->searchUsers($companyId, $needle)],
-            ['key' => 'maintenance', 'label' => 'Mantenimiento', 'permission' => 'maintenance.view', 'module' => 'maintenance', 'items' => $this->searchMaintenance($user, $needle)],
+        $recordSources = [
+            ['key' => 'customers', 'label' => 'Clientes', 'permission' => 'customers.view', 'search' => fn () => $this->searchCommercialCustomers($user, $needle)],
+            ['key' => 'tax_profiles', 'label' => 'Perfiles fiscales', 'permission' => 'sales.view', 'search' => fn () => $this->searchCustomers($companyId, $needle)],
+            ['key' => 'sales', 'label' => 'Ventas', 'permission' => 'sales.view', 'search' => fn () => $this->searchSales($user, $needle)],
+            ['key' => 'invoices', 'label' => 'Facturas', 'permission' => 'invoice_control.view', 'search' => fn () => $this->searchInvoices($user, $needle)],
+            ['key' => 'suppliers', 'label' => 'Proveedores', 'permission' => 'suppliers.view', 'search' => fn () => $this->searchSuppliers($companyId, $needle)],
+            ['key' => 'purchases', 'label' => 'Compras', 'permission' => 'purchases.view', 'search' => fn () => $this->searchPurchases($user, $needle)],
+            ['key' => 'dispensers', 'label' => 'Dispensadores', 'permission' => 'dispensers.view', 'search' => fn () => $this->searchDispensers($user, $needle)],
+            ['key' => 'users', 'label' => 'Usuarios', 'permission' => 'users.view', 'search' => fn () => $this->searchUsers($companyId, $needle)],
+            ['key' => 'maintenance', 'label' => 'Mantenimiento', 'permission' => 'maintenance.view', 'search' => fn () => $this->searchMaintenance($user, $needle)],
         ];
 
-        foreach ($recordGroups as $group) {
-            if (! $user->can($group['permission']) || $group['items'] === []) {
+        foreach ($recordSources as $group) {
+            if (! $user->can($group['permission'])) {
+                continue;
+            }
+            $items = ($group['search'])();
+            if ($items === []) {
                 continue;
             }
             $groups[] = [
                 'key' => $group['key'],
                 'label' => $group['label'],
-                'items' => $group['items'],
+                'items' => $items,
             ];
         }
 
@@ -165,6 +169,7 @@ class GlobalSearchService
     private function searchInvoices(User $user, string $needle): array
     {
         $invoices = Invoice::query()
+            ->with('sale')
             ->where('company_id', $user->company_id)
             ->where('station_id', $user->station_id)
             ->where(function ($query) use ($needle): void {
@@ -307,29 +312,46 @@ class GlobalSearchService
     /** @return list<array{label: string, route: string, permission: string, group: string, keywords: list<string>}> */
     private function screenCatalog(): array
     {
-        $fromNav = [];
+        $catalog = [];
+        $seenRoutes = [];
+
         foreach (config('navigation.groups', []) as $group => $items) {
             foreach ($items as $item) {
-                $fromNav[] = [
-                    'label' => $item['label'],
-                    'route' => $item['route'],
+                $route = $item['route'];
+                if (isset($seenRoutes[$route])) {
+                    continue;
+                }
+                $seenRoutes[$route] = true;
+                $keywords = array_values(array_unique(array_merge(
+                    [$item['label'], $group],
+                    $item['keywords'] ?? []
+                )));
+                $catalog[] = [
+                    'label' => $item['search_title'] ?? $item['label'],
+                    'route' => $route,
                     'permission' => $item['permission'],
                     'group' => $group,
-                    'keywords' => [],
+                    'keywords' => $keywords,
                 ];
             }
         }
 
-        $aliases = [
-            ['label' => 'Clientes y crédito', 'route' => 'customers.index', 'permission' => 'customers.view', 'group' => 'Operación', 'keywords' => ['cliente', 'clientes', 'credito', 'crédito', 'corporativo']],
-            ['label' => 'Cotizaciones', 'route' => 'quotes.index', 'permission' => 'quotes.view', 'group' => 'Operación', 'keywords' => ['cotizacion', 'cotización', 'cotizaciones', 'presupuesto']],
-            ['label' => 'Cuentas por cobrar', 'route' => 'receivables.index', 'permission' => 'receivables.view', 'group' => 'Administración', 'keywords' => ['cuentas por cobrar', 'cobros', 'cartera', 'cxc', 'credito', 'crédito']],
-            ['label' => 'Facturación fiscal', 'route' => 'company.index', 'permission' => 'company.view', 'group' => 'Sistema', 'keywords' => ['ncf', 'comprobante', 'fiscal', 'dgii']],
-            ['label' => 'Exportar facturas (ZIP / PDF / Excel)', 'route' => 'invoice-exports.index', 'permission' => 'reports.view', 'group' => 'Administración', 'keywords' => ['exportar', 'descargar', 'facturas', 'zip', 'comprimido', 'pdf', 'excel', 'xlsx', 'vendidas', 'contabilidad']],
-            ['label' => 'Tanques e inventario', 'route' => 'inventory.index', 'permission' => 'inventory.view', 'group' => 'Operación', 'keywords' => ['tanque', 'tanques', 'glp', 'inventario']],
-        ];
+        foreach (config('navigation.account_destinations', []) as $item) {
+            $route = $item['route'];
+            if (isset($seenRoutes[$route])) {
+                continue;
+            }
+            $seenRoutes[$route] = true;
+            $catalog[] = [
+                'label' => $item['search_title'] ?? $item['label'],
+                'route' => $route,
+                'permission' => $item['permission'],
+                'group' => $item['group'] ?? 'Cuenta · cabecera',
+                'keywords' => $item['keywords'] ?? [],
+            ];
+        }
 
-        return array_merge($fromNav, $aliases);
+        return $catalog;
     }
 
     /** @param list<string> $keywords */

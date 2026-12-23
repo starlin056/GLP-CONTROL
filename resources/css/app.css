@@ -1,20 +1,84 @@
 @import 'tailwindcss';
-@import './landing.css';
+
+@theme {
+    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif,
+        'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+    --color-tank-normal-from: #6ee7b7;
+    --color-tank-normal-via: #10b981;
+    --color-tank-normal-to: #047857;
+    --color-tank-low-from: #fde68a;
+    --color-tank-low-via: #f59e0b;
+    --color-tank-low-to: #b45309;
+    --color-tank-critical-from: #fca5a5;
+    --color-tank-critical-via: #ef4444;
+    --color-tank-critical-to: #991b1b;
+    --color-tank-empty-from: #cbd5e1;
+    --color-tank-empty-via: #94a3b8;
+    --color-tank-empty-to: #475569;
+}
 
 @layer components {
-    .nav-link { @apply flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-slate-400 transition hover:bg-white/10 hover:text-white; }
+    .nav-link { @apply flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-300 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400; }
     .nav-active { @apply bg-blue-600 text-white shadow-lg shadow-blue-950/30; }
     .nav-icon { @apply grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-white/5 text-base text-slate-300; }
     .nav-active .nav-icon { @apply bg-white/15 text-white; }
-    #supplier-modal > div { background: linear-gradient(135deg, #ffffff 0%, #fffafa 58%, #fee2e2 100%); }
-    #supplier-modal form label { display: block; color: #334155; font-size: .875rem; font-weight: 700; line-height: 1.25rem; }
-    #supplier-modal form input, #supplier-modal form textarea { display: block; background-color: #ffffff; border: 1px solid #cbd5e1; color: #0f172a; transition: border-color .15s, box-shadow .15s; }
-    #supplier-modal form input:focus, #supplier-modal form textarea:focus { border-color: #ef4444; box-shadow: 0 0 0 3px rgb(239 68 68 / .14); outline: none; }
-    #supplier-modal form input::placeholder, #supplier-modal form textarea::placeholder { color: #94a3b8; font-weight: 400; }
-    #supplier-modal .border-b { background-color: rgb(255 255 255 / .82); }
     .company-tab { color: #64748b; }
     .company-tab:hover { background: #eff6ff; color: #1d4ed8; }
     .company-tab-active { background: #2563eb; color: #ffffff; box-shadow: 0 4px 10px rgb(37 99 235 / .2); }
+    .table-scroll { @apply max-w-full overflow-x-auto overscroll-x-contain; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+    .table-scroll-sticky th:first-child,
+    .table-scroll-sticky td:first-child { position: sticky; left: 0; z-index: 1; background: inherit; }
+    .table-scroll-sticky thead th:first-child { z-index: 2; background: #f8fafc; }
+    .table-scroll-sticky tbody td:first-child { background: #ffffff; box-shadow: 1px 0 0 #e2e8f0; }
+
+    /* Tanque 3D cilíndrico CSS puro (sin WebGL, alto rendimiento en móvil de gama media) */
+    .tank-cylinder {
+        position: relative;
+        overflow: hidden;
+        border-radius: 6rem;
+        border: 8px solid #475569;
+        background:
+            radial-gradient(ellipse 90% 35% at 50% 8%, rgba(255, 255, 255, .65), transparent 70%),
+            linear-gradient(180deg, #e2e8f0 0%, #cbd5e1 45%, #94a3b8 100%);
+        box-shadow:
+            inset 0 10px 22px rgba(15, 23, 42, .28),
+            inset 0 -10px 18px rgba(15, 23, 42, .22),
+            0 12px 28px rgba(15, 23, 42, .12);
+    }
+    .tank-cylinder::after {
+        content: '';
+        position: absolute;
+        inset: 6px 14px auto 14px;
+        height: 22%;
+        border-radius: 9999px;
+        background: linear-gradient(180deg, rgba(255, 255, 255, .52), rgba(255, 255, 255, 0));
+        pointer-events: none;
+        z-index: 3;
+    }
+    .tank-liquid {
+        position: absolute;
+        inset: auto 0 0 0;
+        height: 0%;
+        transition: height 650ms cubic-bezier(.22, 1, .36, 1), background-color 300ms ease;
+        z-index: 1;
+    }
+    .tank-liquid::before {
+        content: '';
+        position: absolute;
+        left: -4%;
+        right: -4%;
+        top: -5px;
+        height: 11px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, .36);
+        box-shadow: inset 0 1px 2px rgba(255, 255, 255, .5);
+    }
+    .tank-liquid--normal { background: linear-gradient(180deg, var(--color-tank-normal-from) 0%, var(--color-tank-normal-via) 45%, var(--color-tank-normal-to) 100%); }
+    .tank-liquid--low { background: linear-gradient(180deg, var(--color-tank-low-from) 0%, var(--color-tank-low-via) 45%, var(--color-tank-low-to) 100%); }
+    .tank-liquid--critical { background: linear-gradient(180deg, var(--color-tank-critical-from) 0%, var(--color-tank-critical-via) 45%, var(--color-tank-critical-to) 100%); }
+    .tank-liquid--unconfigured,
+    .tank-liquid--empty { background: linear-gradient(180deg, var(--color-tank-empty-from) 0%, var(--color-tank-empty-via) 50%, var(--color-tank-empty-to) 100%); }
+
     form input:not([type='hidden']):not([type='checkbox']):not([type='radio']), form select, form textarea { @apply rounded-xl border border-slate-300 bg-white text-slate-900 shadow-sm transition; }
     form input:not([type='hidden']):not([type='checkbox']):not([type='radio']):focus, form select:focus, form textarea:focus { @apply border-blue-500 bg-white ring-2 ring-blue-100 outline-none; }
     form input:not([type='hidden']):not([type='checkbox']):not([type='radio'])::placeholder, form textarea::placeholder { @apply text-slate-400; }
@@ -23,38 +87,37 @@
     form input[type='file'] { @apply cursor-pointer bg-slate-50 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-blue-50 file:px-3 file:py-2 file:font-semibold file:text-blue-700; }
 }
 
-/* Escritorio: el sidebar y el contenido tienen desplazamientos independientes tanto en el app general como en el panel Master. */
+/* Escritorio: un único scroller de navegación (#sidebar nav) y un único scroller principal ([data-app-scroll]) en Empresa y Master. */
 @media (min-width: 1280px) {
-    html:has(body.app-layout), body.app-layout {
+    html:has(body.app-layout), body.app-layout,
+    html:has(body.master-layout), body.master-layout {
         height: 100%;
         overflow: hidden;
     }
-    body.app-layout > .min-h-screen {
-        height: 100vh;
+    :is(body.app-layout, body.master-layout) > [data-app-frame] {
+        height: 100dvh;
         min-height: 0;
         overflow: hidden;
     }
-    body.app-layout > .min-h-screen > aside {
-        height: 100vh;
+    :is(body.app-layout, body.master-layout) > [data-app-frame] > #sidebar {
+        height: 100dvh;
         min-height: 0;
-        position: sticky;
-        top: 0;
-        overflow-y: auto;
+        overflow: hidden;
     }
-    body.app-layout > .min-h-screen > div.min-w-0 {
-        height: 100vh;
+    :is(body.app-layout, body.master-layout) [data-app-scroll] {
+        height: 100dvh;
         min-height: 0;
         overflow-y: auto;
         overflow-x: hidden;
         scroll-behavior: smooth;
     }
-    body.app-layout > .min-h-screen > div.min-w-0::-webkit-scrollbar {
+    :is(body.app-layout, body.master-layout) [data-app-scroll]::-webkit-scrollbar {
         width: 9px;
     }
-    body.app-layout > .min-h-screen > div.min-w-0::-webkit-scrollbar-track {
+    :is(body.app-layout, body.master-layout) [data-app-scroll]::-webkit-scrollbar-track {
         background: #f8fafc;
     }
-    body.app-layout > .min-h-screen > div.min-w-0::-webkit-scrollbar-thumb {
+    :is(body.app-layout, body.master-layout) [data-app-scroll]::-webkit-scrollbar-thumb {
         background: #cbd5e1;
         border-radius: 999px;
         border: 2px solid #f8fafc;
@@ -63,25 +126,28 @@
 
 @media print {
     html:has(body.app-layout), body.app-layout,
-    body.app-layout > .min-h-screen,
-    body.app-layout > .min-h-screen > div.min-w-0 {
+    html:has(body.master-layout), body.master-layout,
+    :is(body.app-layout, body.master-layout) > [data-app-frame],
+    :is(body.app-layout, body.master-layout) [data-app-scroll] {
         height: auto !important;
         min-height: 0 !important;
         overflow: visible !important;
     }
 
-    body.app-layout > .min-h-screen {
+    :is(body.app-layout, body.master-layout) > [data-app-frame] {
         display: block !important;
     }
 }
 
 #sidebar.is-dragging { transition: none; }
 #sidebar-overlay.is-visible { opacity: 1; pointer-events: auto; }
-body.sidebar-drawer-open { overflow: hidden; }
+body.sidebar-drawer-open,
+body.modal-open { overflow: hidden; }
 
 @media (prefers-reduced-motion: reduce) {
-    #sidebar, #sidebar-overlay { transition-duration: .01ms !important; }
+    #sidebar, #sidebar-overlay, .tank-liquid { transition-duration: .01ms !important; }
     .landing-reveal { animation: none !important; transition: none !important; }
+    :is(body.app-layout, body.master-layout) [data-app-scroll] { scroll-behavior: auto; }
 }
 
 .landing-reveal {
@@ -104,7 +170,7 @@ body.sidebar-drawer-open { overflow: hidden; }
    controlado para tablas y objetivos táctiles accesibles. */
 @media (max-width: 639px) {
     :is(body.app-layout, body.master-layout) main { padding: .75rem !important; }
-    :is(body.app-layout, body.master-layout) main h1 { font-size: 1.65rem; line-height: 1.15; }
+    :is(body.app-layout, body.master-layout) main h1 { font-size: 1.55rem; line-height: 1.15; }
     :is(body.app-layout, body.master-layout) main h2 { line-height: 1.2; }
     :is(body.app-layout, body.master-layout) header button,
     :is(body.app-layout, body.master-layout) header a.rounded-xl,
@@ -113,6 +179,7 @@ body.sidebar-drawer-open { overflow: hidden; }
     :is(body.app-layout, body.master-layout) .overflow-x-auto { max-width: 100%; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
     :is(body.app-layout, body.master-layout) .overflow-x-auto:has(table[data-responsive-table]) { overflow-x: visible; }
     :is(body.app-layout, body.master-layout) input, :is(body.app-layout, body.master-layout) select, :is(body.app-layout, body.master-layout) textarea { font-size: 16px; }
+    :is(body.app-layout, body.master-layout) input, :is(body.app-layout, body.master-layout) select, :is(body.app-layout, body.master-layout) textarea, :is(body.app-layout, body.master-layout) button { scroll-margin-bottom: 5rem; }
 
     table[data-responsive-table] { border-collapse: separate; border-spacing: 0; }
     table[data-responsive-table] thead { display: none; }
@@ -137,7 +204,7 @@ body.sidebar-drawer-open { overflow: hidden; }
     table[data-responsive-table] tbody td:last-child { border-bottom: none; }
     table[data-responsive-table] tbody td::before {
         content: attr(data-label);
-        flex: 1 1 40%;
+        flex: 1 1 38%;
         font-size: .65rem;
         font-weight: 800;
         letter-spacing: .04em;
@@ -148,9 +215,4 @@ body.sidebar-drawer-open { overflow: hidden; }
     }
     table[data-responsive-table] tbody td[data-label='']::before,
     table[data-responsive-table] tbody td:not([data-label])::before { display: none; }
-}
-
-@theme {
-    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
-        'Segoe UI Symbol', 'Noto Color Emoji';
 }

@@ -30,10 +30,11 @@ class EffectiveAccessService
         if (! $license || ! $user->company_id) {
             return false;
         }
-        if ($this->overrideEffect((int) $user->company_id, $moduleKey) === 'deny') {
+        $override = $this->overrideEffect((int) $user->company_id, $moduleKey);
+        if ($override === 'deny') {
             return false;
         }
-        if ($this->overrideEffect((int) $user->company_id, $moduleKey) === 'grant') {
+        if ($override === 'grant') {
             return $this->dependenciesMet($user, $moduleKey);
         }
 
@@ -61,11 +62,16 @@ class EffectiveAccessService
 
         $license = $this->licenseFor($user);
         $plan = $license?->commercialPlan;
-        if (! $plan || ! $plan->modules_configured || ! $plan->permissions()->exists()) {
+        if (! $plan || ! $plan->modules_configured) {
             return true;
         }
 
-        return $plan->permissions()->where('key', $permission)->exists();
+        $planPermissions = $this->planPermissionKeys($plan);
+        if ($planPermissions === []) {
+            return true;
+        }
+
+        return in_array($permission, $planPermissions, true);
     }
 
     public function enabledModuleKeys(User $user): array
@@ -82,7 +88,14 @@ class EffectiveAccessService
             return null;
         }
 
-        return $this->licenses->activeLicenseForCompany((int) $user->company_id);
+        $companyId = (int) $user->company_id;
+
+        return $this->rememberInHttpRequest("effective_access.license.$companyId", function () use ($companyId) {
+            $license = $this->licenses->activeLicenseForCompany($companyId);
+            $license?->loadMissing('commercialPlan');
+
+            return $license;
+        });
     }
 
     private function planIncludesModule(License $license, string $moduleKey): bool
@@ -92,22 +105,52 @@ class EffectiveAccessService
             return in_array($moduleKey, config('access.baseline_modules', []), true);
         }
 
-        return $plan->modules()->where('system_modules.key', $moduleKey)->exists();
+        $moduleKeys = $this->rememberInHttpRequest("effective_access.plan_modules.{$plan->id}", fn () => $plan->modules()
+            ->pluck('system_modules.key')
+            ->all());
+
+        return in_array($moduleKey, $moduleKeys, true);
+    }
+
+    /** @return list<string> */
+    private function planPermissionKeys(CommercialPlan $plan): array
+    {
+        return $this->rememberInHttpRequest("effective_access.plan_permissions.{$plan->id}", fn () => $plan->permissions()
+            ->pluck('permissions.key')
+            ->all());
     }
 
     private function overrideEffect(int $companyId, string $moduleKey): ?string
     {
-        $module = SystemModule::query()->where('key', $moduleKey)->first();
-        if (! $module) {
-            return null;
-        }
-        $override = CompanyModuleOverride::query()
-            ->where('company_id', $companyId)
-            ->where('system_module_id', $module->id)
-            ->where(fn ($query) => $query->whereNull('expires_at')->orWhere('expires_at', '>=', now()))
-            ->first();
+        $overrides = $this->rememberInHttpRequest("effective_access.overrides.$companyId", function () use ($companyId) {
+            return CompanyModuleOverride::query()
+                ->join('system_modules', 'system_modules.id', '=', 'company_module_overrides.system_module_id')
+                ->where('company_module_overrides.company_id', $companyId)
+                ->where(fn ($query) => $query->whereNull('company_module_overrides.expires_at')->orWhere('company_module_overrides.expires_at', '>=', now()))
+                ->pluck('company_module_overrides.effect', 'system_modules.key')
+                ->all();
+        });
 
-        return $override?->effect;
+        return $overrides[$moduleKey] ?? null;
+    }
+
+    private function rememberInHttpRequest(string $key, callable $resolver): mixed
+    {
+        if (! app()->bound('request')) {
+            return $resolver();
+        }
+        $request = request();
+        if (! $request->route()) {
+            return $resolver();
+        }
+        $bag = $request->attributes->get('_effective_access_cache', []);
+        if (array_key_exists($key, $bag)) {
+            return $bag[$key];
+        }
+        $bag[$key] = $resolver();
+        $request->attributes->set('_effective_access_cache', $bag);
+
+        return $bag[$key];
     }
 
     private function dependenciesMet(User $user, string $moduleKey): bool
@@ -124,10 +167,11 @@ class EffectiveAccessService
             if (! $license) {
                 return false;
             }
-            if ($this->overrideEffect((int) $user->company_id, $dependency) === 'deny') {
+            $override = $this->overrideEffect((int) $user->company_id, $dependency);
+            if ($override === 'deny') {
                 return false;
             }
-            $enabled = $this->overrideEffect((int) $user->company_id, $dependency) === 'grant'
+            $enabled = $override === 'grant'
                 || $this->planIncludesModule($license, $dependency);
             if (! $enabled) {
                 return false;

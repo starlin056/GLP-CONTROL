@@ -11,9 +11,9 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body class="app-layout bg-slate-50 text-slate-900 antialiased">
-    <div class="min-h-screen xl:flex">
+    <div class="min-h-screen xl:flex" data-app-frame>
         @include('components.sidebar')
-        <div class="min-w-0 flex-1">
+        <div class="min-w-0 flex-1" data-app-shell data-app-scroll>
             <x-navbar />
             @if(isset($licenseHealth) && ($licenseHealth['should_notify_renewal'] ?? false))
                 <div class="border-b border-rose-200 bg-gradient-to-r from-rose-50 via-amber-50 to-rose-50 px-4 py-3 sm:px-8 shadow-xs" role="alert">

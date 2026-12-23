@@ -1,4 +1,7 @@
+@import 'tailwindcss';
 @import "@fontsource-variable/plus-jakarta-sans";
+@source '../views/landing.blade.php';
+@source '../views/components/pwa-install.blade.php';
 
 .lp {
     font-family: "Plus Jakarta Sans Variable", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
