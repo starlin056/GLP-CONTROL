@@ -348,8 +348,11 @@ export function initInvoiceExports() {
         }
     });
 
+    let isSubmitting = false;
+
     form.addEventListener('submit', async (ev) => {
         ev.preventDefault();
+        if (isSubmitting) return;
 
         const format = ev.submitter?.dataset?.exportAction || activeAction || 'zip';
         const payload = buildBasePayload();
@@ -385,6 +388,8 @@ export function initInvoiceExports() {
             }
         }
 
+        isSubmitting = true;
+        form.setAttribute('aria-busy', 'true');
         actionButtons.forEach((btn) => { btn.disabled = true; });
         if (testEmailBtn) testEmailBtn.disabled = true;
         linkEl?.classList.add('hidden');
@@ -490,6 +495,8 @@ export function initInvoiceExports() {
                 renderEmailFiles(builtArtifacts);
             }
         } finally {
+            isSubmitting = false;
+            form.setAttribute('aria-busy', 'false');
             actionButtons.forEach((btn) => {
                 btn.disabled = totalFiltered === 0;
             });

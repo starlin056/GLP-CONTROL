@@ -2,15 +2,15 @@
 @section('title', $company->legal_name.' · Master')
 @section('heading', 'Ficha de empresa')
 @section('content')
-@php($tab = request('tab', 'general'))
+@php($tab = old('_tab', request('tab', 'general')))
 <div class="space-y-6">
-    @if(session('status'))<div class="rounded-xl bg-emerald-50 p-4 text-sm font-semibold text-emerald-700">{{ session('status') }}</div>@endif
-    @if($errors->any())<div class="rounded-xl bg-red-50 p-4 text-sm text-red-700">{{ $errors->first() }}</div>@endif
-    <div class="flex flex-wrap gap-2">
+    @if(session('status'))<div class="rounded-xl bg-emerald-50 p-4 text-sm font-semibold text-emerald-700" role="status">{{ session('status') }}</div>@endif
+    @if($errors->any())<div class="rounded-xl bg-red-50 p-4 text-sm text-red-700" role="alert">{{ $errors->first() }}</div>@endif
+    <nav class="flex flex-wrap gap-2" aria-label="Secciones de la empresa">
         @foreach(['general' => 'General', 'mseller' => 'e-CF / Motor Fiscal', 'subscription' => 'Suscripción', 'modules' => 'Módulos', 'license' => 'Licencia', 'users' => 'Usuarios', 'stations' => 'Sucursales', 'history' => 'Historial'] as $key => $label)
-            <a class="rounded-xl px-3 py-2 text-xs font-bold {{ $tab === $key ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 border border-slate-200' }}" href="{{ route('master.companies.show', $company) }}?tab={{ $key }}">{{ $label }}</a>
+            <a class="inline-flex min-h-10 items-center rounded-xl px-3.5 py-2 text-xs font-bold transition {{ $tab === $key ? 'bg-slate-900 text-white shadow-xs' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50' }}" href="{{ route('master.companies.show', $company) }}?tab={{ $key }}" @if($tab === $key) aria-current="page" @endif>{{ $label }}</a>
         @endforeach
-    </div>
+    </nav>
 
     @if($tab === 'general')
         <section class="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -763,7 +763,7 @@
                                 {{ ($recentEcfs ?? collect())->count() }} recientes
                             </span>
                         </div>
-                        <div class="overflow-x-auto">
+                        <div class="table-scroll table-scroll-sticky">
                             <table class="w-full text-left text-xs">
                                 <thead class="bg-white text-[11px] font-bold uppercase tracking-wide text-slate-400">
                                     <tr>

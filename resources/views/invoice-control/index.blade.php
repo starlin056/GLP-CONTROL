@@ -28,7 +28,37 @@
     <article class="rounded-2xl border border-red-200 bg-red-50 p-5"><p class="text-xs font-bold uppercase text-red-700">Rechazadas</p><p class="mt-2 text-3xl font-black text-red-950">{{ $stats['rejected'] }}</p><p class="text-xs text-red-800">Facturas conservadas</p></article>
 </div>
 
-<section class="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+@php
+    $activeControlTab = old('_tab', request('tab', isset($selectedRefInvoice) ? 'admin-ecf' : 'voids'));
+    if (! in_array($activeControlTab, ['voids', 'admin-ecf', 'anecf'], true)) {
+        if ($errors->hasAny(['sequence_from', 'sequence_to', 'reason'])) {
+            $activeControlTab = 'anecf';
+        } elseif ($errors->hasAny(['document_type', 'referenced_ncf', 'unit_price', 'description', 'foreign_tax_id'])) {
+            $activeControlTab = 'admin-ecf';
+        } else {
+            $activeControlTab = 'voids';
+        }
+    }
+@endphp
+
+@if($isAdministrator)
+    <div class="mb-5 flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm" role="tablist" aria-label="Tareas de control de facturas">
+        <button type="button" role="tab" data-control-tab="voids" aria-controls="control-panel-voids" aria-selected="{{ $activeControlTab === 'voids' ? 'true' : 'false' }}" class="control-tab inline-flex min-h-10 items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition {{ $activeControlTab === 'voids' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100' }}">
+            <span>Anulaciones de turno</span>
+            @if(($stats['pending'] ?? 0) > 0)
+                <span class="rounded-full bg-amber-400 px-2 py-0.5 text-[11px] font-black text-slate-950">{{ $stats['pending'] }}</span>
+            @endif
+        </button>
+        <button type="button" role="tab" data-control-tab="admin-ecf" aria-controls="control-panel-admin-ecf" aria-selected="{{ $activeControlTab === 'admin-ecf' ? 'true' : 'false' }}" class="control-tab inline-flex min-h-10 items-center rounded-xl px-4 py-2 text-sm font-bold transition {{ $activeControlTab === 'admin-ecf' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100' }}">
+            Emitir e-CF administrativo
+        </button>
+        <button type="button" role="tab" data-control-tab="anecf" aria-controls="control-panel-anecf" aria-selected="{{ $activeControlTab === 'anecf' ? 'true' : 'false' }}" class="control-tab inline-flex min-h-10 items-center rounded-xl px-4 py-2 text-sm font-bold transition {{ $activeControlTab === 'anecf' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100' }}">
+            Anular secuencias (ANECF)
+        </button>
+    </div>
+@endif
+
+<section id="control-panel-voids" role="tabpanel" data-control-panel="voids" class="{{ $isAdministrator && $activeControlTab !== 'voids' ? 'hidden' : '' }} overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
     <div class="border-b border-slate-100 bg-slate-50 p-6">
         <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
             <div>
@@ -58,8 +88,8 @@
             </div>
             @if($isAdministrator && $authorization->status==='pending')
             <div class="mt-5 grid gap-4 lg:grid-cols-2">
-                <form method="post" action="{{ route('invoice-control.void-authorizations.approve',$authorization) }}" class="space-y-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-5" autocomplete="off">@csrf<h3 class="font-black text-emerald-950">Aprobar y ejecutar</h3><p class="text-xs text-emerald-800">Revierte inventario y caja sin borrar la factura ni su historial.</p><label>Nota de aprobación<input name="review_notes" placeholder="Ej. Factura duplicada verificada"></label><label>Contraseña administrativa<input name="admin_password" type="password" placeholder="Confirma tu contraseña" autocomplete="new-password" required></label><button class="w-full rounded-xl bg-emerald-700 px-4 py-3 font-bold text-white">Autorizar anulación</button></form>
-                <form method="post" action="{{ route('invoice-control.void-authorizations.reject',$authorization) }}" class="space-y-4 rounded-2xl border border-red-200 bg-red-50 p-5" autocomplete="off">@csrf<h3 class="font-black text-red-950">Rechazar solicitud</h3><p class="text-xs text-red-800">La venta, el inventario y el cobro permanecen vigentes.</p><label>Motivo del rechazo<input name="review_notes" minlength="5" maxlength="255" placeholder="Ej. La venta fue validada como correcta" required></label><label>Contraseña administrativa<input name="admin_password" type="password" placeholder="Confirma tu contraseña" autocomplete="new-password" required></label><button class="w-full rounded-xl bg-red-700 px-4 py-3 font-bold text-white">Rechazar y registrar</button></form>
+                <form method="post" action="{{ route('invoice-control.void-authorizations.approve',$authorization) }}" class="space-y-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-5" autocomplete="off">@csrf<input type="hidden" name="_tab" value="voids"><h3 class="font-black text-emerald-950">Aprobar y ejecutar</h3><p class="text-xs text-emerald-800">Revierte inventario y caja sin borrar la factura ni su historial.</p><label>Nota de aprobación<input name="review_notes" placeholder="Ej. Factura duplicada verificada"></label><label>Contraseña administrativa<input name="admin_password" type="password" placeholder="Confirma tu contraseña" autocomplete="new-password" required></label><button class="w-full rounded-xl bg-emerald-700 px-4 py-3 font-bold text-white">Autorizar anulación</button></form>
+                <form method="post" action="{{ route('invoice-control.void-authorizations.reject',$authorization) }}" class="space-y-4 rounded-2xl border border-red-200 bg-red-50 p-5" autocomplete="off">@csrf<input type="hidden" name="_tab" value="voids"><h3 class="font-black text-red-950">Rechazar solicitud</h3><p class="text-xs text-red-800">La venta, el inventario y el cobro permanecen vigentes.</p><label>Motivo del rechazo<input name="review_notes" minlength="5" maxlength="255" placeholder="Ej. La venta fue validada como correcta" required></label><label>Contraseña administrativa<input name="admin_password" type="password" placeholder="Confirma tu contraseña" autocomplete="new-password" required></label><button class="w-full rounded-xl bg-red-700 px-4 py-3 font-bold text-white">Rechazar y registrar</button></form>
             </div>
             @endif
         </article>
@@ -71,7 +101,7 @@
 
 @if($isAdministrator)
 @php($adminDocLabels = ['E34' => 'E34 · Nota de Crédito Electrónica', 'E33' => 'E33 · Nota de Débito Electrónica', 'E41' => 'E41 · Compras (Proveedor Informal)', 'E43' => 'E43 · Gastos Menores', 'E47' => 'E47 · Pagos al Exterior', 'B04' => 'B04 · Nota de Crédito (Contingencia Serie B)'])
-<div class="mt-8 grid gap-6 xl:grid-cols-2">
+<div id="control-panel-admin-ecf" role="tabpanel" data-control-panel="admin-ecf" class="{{ $activeControlTab !== 'admin-ecf' ? 'hidden' : '' }} space-y-6">
     {{-- Emisión de e-CF Administrativos --}}
     <section class="overflow-hidden rounded-3xl border border-blue-200 bg-white shadow-sm">
         <div class="border-b border-blue-100 bg-blue-50 p-6">
@@ -87,6 +117,7 @@
         @else
             <form id="admin-ecf-form" method="post" action="{{ route('invoice-control.ecf.store') }}" class="space-y-4 p-6" autocomplete="off">
                 @csrf
+                <input type="hidden" name="_tab" value="admin-ecf">
                 <div class="grid gap-4 sm:grid-cols-2">
                     <label class="text-xs font-bold text-slate-700 sm:col-span-2">
                         Tipo de comprobante administrativo
@@ -221,118 +252,145 @@
         @endif
     </section>
 
-    {{-- Anulación de Secuencias Vírgenes ANECF --}}
-    <section class="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm flex flex-col justify-between">
-        <div>
-            <div class="border-b border-slate-100 bg-amber-50 p-6">
-                <p class="text-xs font-bold uppercase tracking-widest text-amber-800">Formato Oficial ANECF DGII</p>
-                <h2 class="mt-1 text-xl font-black text-slate-900">Anular Secuencias No Utilizadas (ANECF)</h2>
-                <p class="mt-1 text-xs text-amber-900">Úselo <b>exclusivamente</b> para rangos de e-NCF que nunca fueron emitidos (por vencimiento o baja de serie). Si el e-CF ya se emitió, el sistema bloqueará ANECF y deberá usar <b>E34</b>.</p>
-            </div>
-
-            <form method="post" action="{{ route('invoice-control.ecf.void-sequences') }}" class="space-y-4 p-6" autocomplete="off">
-                @csrf
-                <div class="grid gap-3 sm:grid-cols-3">
-                    <label class="block text-xs font-bold text-slate-700">
-                        Tipo e-CF
-                        <select name="document_type" required class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs font-semibold">
-                            @foreach(\App\Models\Invoice::DGII_ECF_TYPES as $code => $label)
-                                @if(str_starts_with($code, 'E'))
-                                    <option value="{{ $code }}">{{ $code }} · {{ $label }}</option>
-                                @endif
-                            @endforeach
-                        </select>
-                    </label>
-                    <label class="block text-xs font-bold text-slate-700">
-                        Secuencia Desde
-                        <input type="number" name="sequence_from" min="1" required placeholder="Ej. 51" class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs">
-                    </label>
-                    <label class="block text-xs font-bold text-slate-700">
-                        Secuencia Hasta
-                        <input type="number" name="sequence_to" min="1" required placeholder="Ej. 100" class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs">
-                    </label>
-                </div>
-
-                <label class="block text-xs font-bold text-slate-700">
-                    Motivo de anulación de secuencias vírgenes
-                    <input name="reason" minlength="8" maxlength="255" required placeholder="Ej. Vencimiento de autorización DGII sin uso" class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs">
-                </label>
-
-                <label class="block text-xs font-bold text-slate-700">
-                    Contraseña administrativa
-                    <input type="password" name="admin_password" required autocomplete="new-password" placeholder="Confirme su contraseña" class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs">
-                </label>
-
-                <button class="w-full rounded-xl bg-slate-900 px-5 py-3 text-sm font-black text-white hover:bg-slate-800">
-                    Transmitir Anulación ANECF a DGII
-                </button>
-            </form>
+    {{-- Historial de e-CF Administrativos Emitidos --}}
+    @if(($recentAdminInvoices ?? collect())->isNotEmpty())
+    <section class="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+        <div class="border-b border-slate-100 bg-slate-50 p-5">
+            <h2 class="text-lg font-black text-slate-900">Comprobantes Administrativos Emitidos (E33, E34, E41, E43, E47)</h2>
         </div>
-
-        @if(($recentSequenceVoids ?? collect())->isNotEmpty())
-            <div class="border-t border-slate-100 p-6">
-                <h3 class="text-xs font-black uppercase tracking-wider text-slate-500">Últimas anulaciones ANECF enviadas</h3>
-                <ul class="mt-3 space-y-2 text-xs">
-                    @foreach($recentSequenceVoids as $voidItem)
-                        @php($firstRange = is_array($voidItem->ranges) ? ($voidItem->ranges[0] ?? []) : [])
-                        <li class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2">
-                            <span><b>{{ $firstRange['secuenciaDesde'] ?? '—' }} – {{ $firstRange['secuenciaHasta'] ?? '—' }}</b> ({{ $voidItem->total_voided }} sec.) · {{ $voidItem->reason }}</span>
-                            <span class="rounded-full bg-emerald-100 px-2 py-0.5 font-bold text-emerald-800">{{ strtoupper($voidItem->status) }}</span>
-                        </li>
+        <div class="table-scroll table-scroll-sticky">
+            <table class="min-w-full text-sm">
+                <thead class="bg-slate-50 text-left text-xs uppercase text-slate-500">
+                    <tr>
+                        <th class="px-5 py-3">e-NCF / Tipo</th>
+                        <th class="px-5 py-3">Contraparte</th>
+                        <th class="px-5 py-3">Referencia</th>
+                        <th class="px-5 py-3 text-right">Total</th>
+                        <th class="px-5 py-3">Estado DGII</th>
+                        <th class="px-5 py-3 text-right">Acción</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    @foreach($recentAdminInvoices as $admInv)
+                        <tr>
+                            <td class="px-5 py-3">
+                                <b>{{ $admInv->ncf }}</b>
+                                <span class="block text-xs text-slate-500">{{ $admInv->document_type }} · {{ $admInv->issued_at->format('d/m/Y H:i') }}</span>
+                            </td>
+                            <td class="px-5 py-3">{{ $admInv->customer_name }}</td>
+                            <td class="px-5 py-3 text-xs text-slate-600">{{ $admInv->referencedInvoice?->ncf ?? '—' }}</td>
+                            <td class="px-5 py-3 text-right font-bold">RD$ {{ number_format((float) $admInv->total, 2) }}</td>
+                            <td class="px-5 py-3">
+                                @php($st = $admInv->ecfDocument?->status ?? 'local')
+                                <span class="rounded-full px-2.5 py-1 text-xs font-bold {{ in_array($st, ['accepted', 'received', 'accepted_conditional'], true) ? 'bg-emerald-50 text-emerald-700' : (in_array($st, ['rejected', 'error'], true) ? 'bg-red-50 text-red-700' : 'bg-blue-50 text-blue-700') }}">
+                                    {{ $admInv->ecfDocument?->mseller_status ?: strtoupper($st) }}
+                                </span>
+                            </td>
+                            <td class="px-5 py-3 text-right">
+                                <a href="{{ route('invoices.print', $admInv) }}" class="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-50">Imprimir RI</a>
+                            </td>
+                        </tr>
                     @endforeach
-                </ul>
-            </div>
-        @endif
+                </tbody>
+            </table>
+        </div>
     </section>
+    @endif
 </div>
 
-{{-- Historial de e-CF Administrativos Emitidos --}}
-@if(($recentAdminInvoices ?? collect())->isNotEmpty())
-<section class="mt-8 overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
-    <div class="border-b border-slate-100 bg-slate-50 p-5">
-        <h2 class="text-lg font-black text-slate-900">Comprobantes Administrativos Emitidos (E33, E34, E41, E43, E47)</h2>
+{{-- Anulación de Secuencias Vírgenes ANECF --}}
+<section id="control-panel-anecf" role="tabpanel" data-control-panel="anecf" class="{{ $activeControlTab !== 'anecf' ? 'hidden' : '' }} overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm flex flex-col justify-between">
+    <div>
+        <div class="border-b border-slate-100 bg-amber-50 p-6">
+            <p class="text-xs font-bold uppercase tracking-widest text-amber-800">Formato Oficial ANECF DGII</p>
+            <h2 class="mt-1 text-xl font-black text-slate-900">Anular Secuencias No Utilizadas (ANECF)</h2>
+            <p class="mt-1 text-xs text-amber-900">Úselo <b>exclusivamente</b> para rangos de e-NCF que nunca fueron emitidos (por vencimiento o baja de serie). Si el e-CF ya se emitió, el sistema bloqueará ANECF y deberá usar <b>E34</b>.</p>
+        </div>
+
+        <form method="post" action="{{ route('invoice-control.ecf.void-sequences') }}" class="space-y-4 p-6" autocomplete="off">
+            @csrf
+            <input type="hidden" name="_tab" value="anecf">
+            <div class="grid gap-3 sm:grid-cols-3">
+                <label class="block text-xs font-bold text-slate-700">
+                    Tipo e-CF
+                    <select name="document_type" required class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs font-semibold">
+                        @foreach(\App\Models\Invoice::DGII_ECF_TYPES as $code => $label)
+                            @if(str_starts_with($code, 'E'))
+                                <option value="{{ $code }}" @selected(old('document_type') === $code)>{{ $code }} · {{ $label }}</option>
+                            @endif
+                        @endforeach
+                    </select>
+                </label>
+                <label class="block text-xs font-bold text-slate-700">
+                    Secuencia Desde
+                    <input type="number" name="sequence_from" value="{{ old('sequence_from') }}" min="1" required placeholder="Ej. 51" class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs">
+                </label>
+                <label class="block text-xs font-bold text-slate-700">
+                    Secuencia Hasta
+                    <input type="number" name="sequence_to" value="{{ old('sequence_to') }}" min="1" required placeholder="Ej. 100" class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs">
+                </label>
+            </div>
+
+            <label class="block text-xs font-bold text-slate-700">
+                Motivo de anulación de secuencias vírgenes
+                <input name="reason" value="{{ old('reason') }}" minlength="8" maxlength="255" required placeholder="Ej. Vencimiento de autorización DGII sin uso" class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs">
+            </label>
+
+            <label class="block text-xs font-bold text-slate-700">
+                Contraseña administrativa
+                <input type="password" name="admin_password" required autocomplete="new-password" placeholder="Confirme su contraseña" class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs">
+            </label>
+
+            <button class="w-full rounded-xl bg-slate-900 px-5 py-3 text-sm font-black text-white hover:bg-slate-800">
+                Transmitir Anulación ANECF a DGII
+            </button>
+        </form>
     </div>
-    <div class="overflow-x-auto">
-        <table class="min-w-full text-sm">
-            <thead class="bg-slate-50 text-left text-xs uppercase text-slate-500">
-                <tr>
-                    <th class="px-5 py-3">e-NCF / Tipo</th>
-                    <th class="px-5 py-3">Contraparte</th>
-                    <th class="px-5 py-3">Referencia</th>
-                    <th class="px-5 py-3 text-right">Total</th>
-                    <th class="px-5 py-3">Estado DGII</th>
-                    <th class="px-5 py-3 text-right">Acción</th>
-                </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-100">
-                @foreach($recentAdminInvoices as $admInv)
-                    <tr>
-                        <td class="px-5 py-3">
-                            <b>{{ $admInv->ncf }}</b>
-                            <span class="block text-xs text-slate-500">{{ $admInv->document_type }} · {{ $admInv->issued_at->format('d/m/Y H:i') }}</span>
-                        </td>
-                        <td class="px-5 py-3">{{ $admInv->customer_name }}</td>
-                        <td class="px-5 py-3 text-xs text-slate-600">{{ $admInv->referencedInvoice?->ncf ?? '—' }}</td>
-                        <td class="px-5 py-3 text-right font-bold">RD$ {{ number_format((float) $admInv->total, 2) }}</td>
-                        <td class="px-5 py-3">
-                            @php($st = $admInv->ecfDocument?->status ?? 'local')
-                            <span class="rounded-full px-2.5 py-1 text-xs font-bold {{ in_array($st, ['accepted', 'received', 'accepted_conditional'], true) ? 'bg-emerald-50 text-emerald-700' : (in_array($st, ['rejected', 'error'], true) ? 'bg-red-50 text-red-700' : 'bg-blue-50 text-blue-700') }}">
-                                {{ $admInv->ecfDocument?->mseller_status ?: strtoupper($st) }}
-                            </span>
-                        </td>
-                        <td class="px-5 py-3 text-right">
-                            <a href="{{ route('invoices.print', $admInv) }}" class="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-50">Imprimir RI</a>
-                        </td>
-                    </tr>
+
+    @if(($recentSequenceVoids ?? collect())->isNotEmpty())
+        <div class="border-t border-slate-100 p-6">
+            <h3 class="text-xs font-black uppercase tracking-wider text-slate-500">Últimas anulaciones ANECF enviadas</h3>
+            <ul class="mt-3 space-y-2 text-xs">
+                @foreach($recentSequenceVoids as $voidItem)
+                    @php($firstRange = is_array($voidItem->ranges) ? ($voidItem->ranges[0] ?? []) : [])
+                    <li class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2">
+                        <span><b>{{ $firstRange['secuenciaDesde'] ?? '—' }} – {{ $firstRange['secuenciaHasta'] ?? '—' }}</b> ({{ $voidItem->total_voided }} sec.) · {{ $voidItem->reason }}</span>
+                        <span class="rounded-full bg-emerald-100 px-2 py-0.5 font-bold text-emerald-800">{{ strtoupper($voidItem->status) }}</span>
+                    </li>
                 @endforeach
-            </tbody>
-        </table>
-    </div>
+            </ul>
+        </div>
+    @endif
 </section>
-@endif
 
 <script nonce="{{ $cspNonce ?? '' }}">
 (() => {
+    const controlTabs = document.querySelectorAll('[data-control-tab]');
+    const controlPanels = document.querySelectorAll('[data-control-panel]');
+    const activateControlTab = (key) => {
+        controlPanels.forEach((panel) => panel.classList.toggle('hidden', panel.dataset.controlPanel !== key));
+        controlTabs.forEach((btn) => {
+            const active = btn.dataset.controlTab === key;
+            btn.setAttribute('aria-selected', String(active));
+            btn.classList.toggle('bg-slate-900', active);
+            btn.classList.toggle('text-white', active);
+            btn.classList.toggle('text-slate-600', !active);
+            btn.classList.toggle('hover:bg-slate-100', !active);
+        });
+    };
+    controlTabs.forEach((btn) => btn.addEventListener('click', () => {
+        const key = btn.dataset.controlTab;
+        if (!key) return;
+        activateControlTab(key);
+        try { history.replaceState(null, '', '#tab-' + key); } catch (_) {}
+    }));
+    if (window.location.hash.startsWith('#tab-')) {
+        const hashKey = window.location.hash.slice(5);
+        if (Array.from(controlTabs).some((b) => b.dataset.controlTab === hashKey)) {
+            activateControlTab(hashKey);
+        }
+    }
+
     const docType = document.getElementById('admin-doc-type');
     const modFields = document.getElementById('admin-mod-fields');
     const retentionsWrap = document.getElementById('admin-retentions-wrap');

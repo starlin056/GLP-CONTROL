@@ -141,7 +141,7 @@
             </div>
         </div>
 
-        <div class="overflow-x-auto rounded-2xl border border-slate-200">
+        <div class="table-scroll table-scroll-sticky rounded-2xl border border-slate-200">
             <table class="w-full text-left text-xs">
                 <thead class="bg-slate-50 text-slate-600 uppercase">
                     <tr>
@@ -267,7 +267,7 @@
             </form>
         </div>
 
-        <div class="overflow-x-auto rounded-2xl border border-slate-200">
+        <div class="table-scroll table-scroll-sticky rounded-2xl border border-slate-200">
             <table class="w-full text-left text-xs">
                 <thead class="bg-slate-50 text-slate-600 uppercase">
                     <tr>

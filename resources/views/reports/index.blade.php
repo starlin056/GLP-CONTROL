@@ -179,7 +179,7 @@
             @if($report['period']['days'] > 7)
                 <div class="border-t border-slate-100 px-6 py-4">
                     <p class="text-xs font-black uppercase tracking-wider text-slate-400">Últimos días con ventas</p>
-                    <div class="mt-3 overflow-x-auto">
+                    <div class="table-scroll table-scroll-sticky mt-3">
                         <table class="min-w-full text-sm">
                             <thead><tr class="text-left text-[10px] font-black uppercase text-slate-400"><th class="py-2">Día</th><th class="py-2 text-right">Ventas</th><th class="py-2 text-right">Galones</th><th class="py-2 text-right">Total</th></tr></thead>
                             <tbody>
@@ -237,7 +237,7 @@
         <div class="grid gap-6 border-t border-slate-100 p-6 xl:grid-cols-2">
             <div>
                 <h3 class="font-black text-slate-900">Cobros del período</h3>
-                <div class="mt-3 overflow-x-auto">
+                <div class="table-scroll table-scroll-sticky mt-3">
                     <table class="min-w-full text-sm">
                         <thead class="text-left text-[10px] font-black uppercase text-slate-400"><tr><th class="py-2">Recibo</th><th class="py-2">Factura a crédito</th><th class="py-2 text-right">Monto</th></tr></thead>
                         <tbody class="divide-y divide-slate-100">
@@ -263,7 +263,7 @@
             </div>
             <div>
                 <h3 class="font-black text-slate-900">Facturas pendientes</h3>
-                <div class="mt-3 overflow-x-auto">
+                <div class="table-scroll table-scroll-sticky mt-3">
                     <table class="min-w-full text-sm">
                         <thead class="text-left text-[10px] font-black uppercase text-slate-400"><tr><th class="py-2">Comprobante</th><th class="py-2">Vence</th><th class="py-2 text-right">Saldo</th></tr></thead>
                         <tbody class="divide-y divide-slate-100">

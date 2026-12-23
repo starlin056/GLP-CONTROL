@@ -3,23 +3,32 @@
 @section('heading', 'Cotizaciones')
 @section('content')
 @php($statuses = ['draft' => 'Borrador', 'issued' => 'Emitida', 'sent' => 'Enviada', 'approved' => 'Aprobada', 'rejected' => 'Rechazada', 'cancelled' => 'Cancelada', 'converted' => 'Convertida', 'expired' => 'Vencida'])
-<div class="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-    <div>
-        <p class="text-xs font-bold uppercase tracking-widest text-blue-600">Comercial</p>
-        <h1 class="mt-1 text-3xl font-black text-slate-900">Cotizaciones</h1>
-        <p class="mt-1 text-sm text-slate-500">El borrador no reserva inventario ni crea una cuenta por cobrar.</p>
+<x-page-header
+    eyebrow="Comercial"
+    title="Cotizaciones"
+    description="El borrador no reserva inventario ni crea una cuenta por cobrar."
+>
+    <x-slot:actions>
+        @can('quotes.create')
+            <a class="inline-flex min-h-11 items-center justify-center rounded-xl bg-blue-600 px-4 py-2.5 text-center text-sm font-bold text-white shadow-xs hover:bg-blue-700" href="{{ route('quotes.create') }}">Nueva cotización</a>
+        @endcan
+    </x-slot:actions>
+</x-page-header>
+@if(session('status'))<div class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800" role="status">{{ session('status') }}</div>@endif
+<x-filter-bar
+    :action="route('quotes.index')"
+    :reset-url="route('quotes.index')"
+    :active-filters="[['label' => 'Estado', 'value' => request('status') ? ($statuses[request('status')] ?? request('status')) : null]]"
+    aria-label="Filtrar cotizaciones"
+>
+    <div class="min-w-0">
+        <label for="quote-status" class="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-600">Estado</label>
+        <select id="quote-status" name="status" class="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm">
+            <option value="">Todos los estados</option>
+            @foreach($statuses as $value => $label)<option value="{{ $value }}" @selected(request('status') === $value)>{{ $label }}</option>@endforeach
+        </select>
     </div>
-    @can('quotes.create')<a class="rounded-xl bg-blue-600 px-4 py-2.5 text-center text-sm font-bold text-white" href="{{ route('quotes.create') }}">Nueva cotización</a>@endcan
-</div>
-@if(session('status'))<div class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">{{ session('status') }}</div>@endif
-<form method="get" class="mb-4 flex flex-wrap gap-2">
-    <select name="status" class="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm">
-        <option value="">Todos los estados</option>
-        @foreach($statuses as $value => $label)<option value="{{ $value }}" @selected(request('status') === $value)>{{ $label }}</option>@endforeach
-    </select>
-    <button class="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white">Filtrar</button>
-    @if(request('status'))<a href="{{ route('quotes.index') }}" class="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-bold text-slate-600">Limpiar</a>@endif
-</form>
+</x-filter-bar>
 <section class="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
     <div class="overflow-x-auto">
         <table class="min-w-full text-sm" data-responsive-table>

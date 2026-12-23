@@ -4,7 +4,22 @@
 @section('heading', 'Empresa y facturación')
 
 @section('content')
-@php($selectedTemplateId = $company->selected_invoice_template_id)
+@php
+    $selectedTemplateId = $company->selected_invoice_template_id;
+    $allowedCompanyTabs = ['data-panel', 'fiscal-panel', 'ecf-panel', 'templates-panel'];
+    $activeCompanyTab = old('_tab', request('tab', ''));
+    if (! in_array($activeCompanyTab, $allowedCompanyTabs, true)) {
+        if ($errors->hasAny(['document_type', 'series', 'authorized_from', 'authorized_to', 'registered_at', 'valid_until', 'document'])) {
+            $activeCompanyTab = 'fiscal-panel';
+        } elseif ($errors->hasAny(['certificate_file', 'certificate_password', 'contingency_mode', 'contingency_reason'])) {
+            $activeCompanyTab = 'ecf-panel';
+        } elseif ($errors->hasAny(['name', 'description', 'paper_size', 'primary_color', 'accent_color'])) {
+            $activeCompanyTab = 'templates-panel';
+        } else {
+            $activeCompanyTab = 'data-panel';
+        }
+    }
+@endphp
 
 <div class="mb-7">
     <p class="text-xs font-bold uppercase tracking-widest text-blue-600">Identidad fiscal y comercial</p>
@@ -13,20 +28,20 @@
 </div>
 
 @if(session('status'))
-    <div class="mb-5 rounded-2xl bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">✓ {{ session('status') }}</div>
+    <div class="mb-5 rounded-2xl bg-emerald-50 p-4 text-sm font-semibold text-emerald-800" role="status">✓ {{ session('status') }}</div>
 @endif
 @if($errors->any())
-    <div class="mb-5 rounded-2xl bg-red-50 p-4 text-sm text-red-700">{{ $errors->first() }}</div>
+    <div class="mb-5 rounded-2xl bg-red-50 p-4 text-sm text-red-700" role="alert">{{ $errors->first() }}</div>
 @endif
 
-<nav class="company-tabs mb-6 flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm" aria-label="Secciones de empresa">
-    <button type="button" class="company-tab company-tab-active rounded-xl px-4 py-2.5 text-sm font-bold transition" data-panel="data-panel" aria-selected="true">Datos de la empresa</button>
-    <button type="button" class="company-tab rounded-xl px-4 py-2.5 text-sm font-bold transition" data-panel="fiscal-panel" aria-selected="false">Comprobantes fiscales</button>
-    <button type="button" class="company-tab rounded-xl px-4 py-2.5 text-sm font-bold transition" data-panel="ecf-panel" aria-selected="false">e-CF / {{ $ecfProviderName ?? 'MSeller' }}</button>
-    <button type="button" class="company-tab rounded-xl px-4 py-2.5 text-sm font-bold transition" data-panel="templates-panel" aria-selected="false">Plantillas de factura</button>
-</nav>
+<div class="company-tabs mb-6 flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm" role="tablist" aria-label="Secciones de empresa">
+    <button type="button" role="tab" aria-controls="data-panel" class="company-tab {{ $activeCompanyTab === 'data-panel' ? 'company-tab-active' : '' }} rounded-xl px-4 py-2.5 text-sm font-bold transition" data-panel="data-panel" aria-selected="{{ $activeCompanyTab === 'data-panel' ? 'true' : 'false' }}">Datos de la empresa</button>
+    <button type="button" role="tab" aria-controls="fiscal-panel" class="company-tab {{ $activeCompanyTab === 'fiscal-panel' ? 'company-tab-active' : '' }} rounded-xl px-4 py-2.5 text-sm font-bold transition" data-panel="fiscal-panel" aria-selected="{{ $activeCompanyTab === 'fiscal-panel' ? 'true' : 'false' }}">Comprobantes fiscales</button>
+    <button type="button" role="tab" aria-controls="ecf-panel" class="company-tab {{ $activeCompanyTab === 'ecf-panel' ? 'company-tab-active' : '' }} rounded-xl px-4 py-2.5 text-sm font-bold transition" data-panel="ecf-panel" aria-selected="{{ $activeCompanyTab === 'ecf-panel' ? 'true' : 'false' }}">e-CF / {{ $ecfProviderName ?? 'MSeller' }}</button>
+    <button type="button" role="tab" aria-controls="templates-panel" class="company-tab {{ $activeCompanyTab === 'templates-panel' ? 'company-tab-active' : '' }} rounded-xl px-4 py-2.5 text-sm font-bold transition" data-panel="templates-panel" aria-selected="{{ $activeCompanyTab === 'templates-panel' ? 'true' : 'false' }}">Plantillas de factura</button>
+</div>
 
-<section id="data-panel" class="company-panel max-w-4xl">
+<section id="data-panel" role="tabpanel" class="company-panel max-w-4xl {{ $activeCompanyTab === 'data-panel' ? '' : 'hidden' }}">
     <div class="rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div class="border-b border-slate-100 bg-blue-50 p-6">
             <h2 class="text-lg font-bold text-slate-900">Datos legales y comerciales</h2>
@@ -34,6 +49,7 @@
         </div>
         <form class="grid gap-5 p-6 sm:grid-cols-2" method="post" action="{{ route('company.update') }}" enctype="multipart/form-data">
             @csrf @method('PUT')
+            <input type="hidden" name="_tab" value="data-panel">
             <div>
                 <label class="block text-sm font-semibold text-slate-700">RNC o Cédula fiscal</label>
                 <div class="mt-1 flex gap-2">
@@ -134,7 +150,7 @@
     </div>
 </section>
 
-<section id="fiscal-panel" class="company-panel hidden">
+<section id="fiscal-panel" role="tabpanel" class="company-panel {{ $activeCompanyTab === 'fiscal-panel' ? '' : 'hidden' }}">
     <div class="grid gap-6 xl:grid-cols-[1fr_380px]">
         <div class="rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div class="border-b border-slate-100 bg-amber-50 p-6"><h2 class="text-lg font-bold">Comprobantes fiscales autorizados</h2><p class="text-sm text-slate-500">Administra tus rangos E31–E34 y agrega B15/E45 para clientes gubernamentales.</p><p class="mt-2 text-xs text-amber-800">B15 es comprobante gubernamental; E45 es su equivalente electrónico. B14 corresponde a regímenes especiales, no a entidades gubernamentales.</p></div>
@@ -159,8 +175,8 @@
                                 data-url="{{ route('company.fiscal.update', $authorization) }}">
                                 Editar
                             </button>
-                            <form method="post" action="{{ route('company.fiscal.toggle', $authorization) }}">@csrf @method('PATCH')<button class="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold">{{ $authorization->active ? 'Desactivar' : 'Activar' }}</button></form>
-                            <form method="post" action="{{ route('company.fiscal.delete', $authorization) }}">@csrf @method('DELETE')<button type="submit" class="delete-fiscal rounded-lg bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700" data-used="{{ $authorization->used_count }}">Eliminar</button></form>
+                            <form method="post" action="{{ route('company.fiscal.toggle', $authorization) }}">@csrf @method('PATCH')<input type="hidden" name="_tab" value="fiscal-panel"><button class="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold">{{ $authorization->active ? 'Desactivar' : 'Activar' }}</button></form>
+                            <form method="post" action="{{ route('company.fiscal.delete', $authorization) }}">@csrf @method('DELETE')<input type="hidden" name="_tab" value="fiscal-panel"><button type="submit" class="delete-fiscal rounded-lg bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700" data-used="{{ $authorization->used_count }}">Eliminar</button></form>
                         </div>
                     </div>
                 @empty
@@ -168,11 +184,11 @@
                 @endforelse
             </div>
         </div>
-        <div class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"><h2 class="text-lg font-bold">Registrar autorización</h2><p class="mt-1 text-sm text-slate-500">La fecha de registro y la fecha de vencimiento son diferentes.</p><form class="mt-5 space-y-3" method="post" enctype="multipart/form-data" action="{{ route('company.fiscal.store') }}">@csrf<select class="company-input" name="document_type" required><option value="">Seleccione el tipo de comprobante</option><option value="E31">E31 · Crédito fiscal electrónico</option><option value="E32">E32 · Consumo electrónico</option><option value="E33">E33 · Nota de débito electrónica</option><option value="E34">E34 · Nota de crédito electrónica</option><option value="E41">E41 · Compras electrónicas</option><option value="E43">E43 · Gastos menores electrónico</option><option value="E44">E44 · Regímenes especiales electrónico</option><option value="E45">E45 · Gubernamental electrónico</option><option value="E46">E46 · Exportaciones electrónico</option><option value="E47">E47 · Pagos al exterior electrónico</option><option value="B01">B01 · Crédito fiscal (Contingencia)</option><option value="B02">B02 · Consumo (Contingencia)</option><option value="B04">B04 · Nota de crédito (Contingencia)</option><option value="B14">B14 · Regímenes especiales (Contingencia)</option><option value="B15">B15 · Gubernamental</option></select><input class="company-input" name="series" placeholder="Ej. E32, E31 o B15" required><div class="grid grid-cols-2 gap-3"><input class="company-input" type="number" name="authorized_from" placeholder="Desde: 1" required><input class="company-input" type="number" name="authorized_to" placeholder="Hasta: 1000" required></div><label>Fecha de registro<input class="company-input" type="date" name="registered_at" value="{{ now()->format('Y-m-d') }}" required></label><label>Fecha de vencimiento<input class="company-input" type="date" name="valid_until" required></label><input class="company-input" type="file" name="document" accept=".pdf,.jpg,.jpeg,.png"><button class="w-full rounded-xl bg-slate-900 px-4 py-3 font-bold text-white">Guardar autorización</button></form></div>
+        <div class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"><h2 class="text-lg font-bold">Registrar autorización</h2><p class="mt-1 text-sm text-slate-500">La fecha de registro y la fecha de vencimiento son diferentes.</p><form class="mt-5 space-y-3" method="post" enctype="multipart/form-data" action="{{ route('company.fiscal.store') }}">@csrf<input type="hidden" name="_tab" value="fiscal-panel"><select class="company-input" name="document_type" required><option value="">Seleccione el tipo de comprobante</option><option value="E31">E31 · Crédito fiscal electrónico</option><option value="E32">E32 · Consumo electrónico</option><option value="E33">E33 · Nota de débito electrónica</option><option value="E34">E34 · Nota de crédito electrónica</option><option value="E41">E41 · Compras electrónicas</option><option value="E43">E43 · Gastos menores electrónico</option><option value="E44">E44 · Regímenes especiales electrónico</option><option value="E45">E45 · Gubernamental electrónico</option><option value="E46">E46 · Exportaciones electrónico</option><option value="E47">E47 · Pagos al exterior electrónico</option><option value="B01">B01 · Crédito fiscal (Contingencia)</option><option value="B02">B02 · Consumo (Contingencia)</option><option value="B04">B04 · Nota de crédito (Contingencia)</option><option value="B14">B14 · Regímenes especiales (Contingencia)</option><option value="B15">B15 · Gubernamental</option></select><input class="company-input" name="series" placeholder="Ej. E32, E31 o B15" required><div class="grid grid-cols-2 gap-3"><input class="company-input" type="number" name="authorized_from" placeholder="Desde: 1" required><input class="company-input" type="number" name="authorized_to" placeholder="Hasta: 1000" required></div><label>Fecha de registro<input class="company-input" type="date" name="registered_at" value="{{ now()->format('Y-m-d') }}" required></label><label>Fecha de vencimiento<input class="company-input" type="date" name="valid_until" required></label><input class="company-input" type="file" name="document" accept=".pdf,.jpg,.jpeg,.png"><button class="w-full rounded-xl bg-slate-900 px-4 py-3 font-bold text-white">Guardar autorización</button></form></div>
     </div>
 </section>
 
-<section id="ecf-panel" class="company-panel hidden">
+<section id="ecf-panel" role="tabpanel" class="company-panel {{ $activeCompanyTab === 'ecf-panel' ? '' : 'hidden' }}">
     @if(isset($fiscalUsage) && $fiscalUsage['included'] > 0)
         <div class="mb-6 rounded-2xl border {{ $fiscalUsage['is_limit_reached'] ? ($fiscalUsage['allow_overage'] ? 'border-amber-300 bg-amber-50' : 'border-red-300 bg-red-50') : 'border-slate-200 bg-white' }} p-6 shadow-sm">
             <div class="flex flex-wrap items-center justify-between gap-4">
@@ -355,6 +371,7 @@
                                 <summary class="font-bold text-blue-700 cursor-pointer hover:underline text-[11px]">Renovar o cambiar certificado</summary>
                                 <form method="post" action="{{ route('company.ecf.certificate.upload') }}" enctype="multipart/form-data" class="mt-2 space-y-2 rounded-lg border border-slate-200 bg-white p-3">
                                     @csrf
+                                    <input type="hidden" name="_tab" value="ecf-panel">
                                     <label class="block font-semibold text-slate-700">Nuevo archivo .p12 o .pfx<input type="file" name="certificate_file" accept=".p12,.pfx" required class="company-input text-xs mt-1"></label>
                                     <label class="block font-semibold text-slate-700">Contraseña del certificado<input type="password" name="certificate_password" required autocomplete="new-password" placeholder="Contraseña privada" class="company-input text-xs mt-1 font-mono"></label>
                                     <button class="rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-800">Instalar nuevo .p12</button>
@@ -366,6 +383,7 @@
                             </p>
                             <form method="post" action="{{ route('company.ecf.certificate.upload') }}" enctype="multipart/form-data" class="space-y-2 pt-1">
                                 @csrf
+                                <input type="hidden" name="_tab" value="ecf-panel">
                                 <label class="block text-slate-700 font-semibold">Archivo .p12 o .pfx<input type="file" name="certificate_file" accept=".p12,.pfx" required class="company-input text-xs mt-1"></label>
                                 <label class="block text-slate-700 font-semibold">Contraseña privada<input type="password" name="certificate_password" required autocomplete="new-password" placeholder="Contraseña del .p12" class="company-input text-xs mt-1 font-mono"></label>
                                 <p class="text-[10px] text-slate-500">🔒 Se instala directamente en su subcuenta de facturación. No se guarda su clave en el servidor.</p>
@@ -428,6 +446,7 @@
                     @endif
                     <form method="post" action="{{ route('company.ecf.mseller.sync') }}" class="inline">
                         @csrf
+                        <input type="hidden" name="_tab" value="ecf-panel">
                         <button class="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-50">
                             Sincronizar Estados Pendientes
                         </button>
@@ -464,6 +483,7 @@
 
                 <form method="post" action="{{ route('company.ecf.contingency') }}" class="mt-4 space-y-3" autocomplete="off">
                     @csrf @method('PUT')
+                    <input type="hidden" name="_tab" value="ecf-panel">
                     <label class="block text-xs font-bold text-slate-700">
                         Estado operativo
                         <select name="contingency_mode" class="company-input text-xs">
@@ -641,7 +661,7 @@
     </div>
 </section>
 
-<section id="templates-panel" class="company-panel hidden">
+<section id="templates-panel" role="tabpanel" class="company-panel {{ $activeCompanyTab === 'templates-panel' ? '' : 'hidden' }}">
     <div class="mb-5 rounded-2xl border border-blue-100 bg-blue-50 p-5"><div class="flex flex-wrap items-start justify-between gap-4"><div><p class="text-xs font-bold uppercase tracking-widest text-blue-700">Personalización de factura</p><h2 class="mt-1 text-xl font-black text-slate-900">Elige un estilo y visualízalo antes de guardarlo</h2><p class="mt-1 text-sm text-slate-600">Las tres opciones están preparadas para impresión A4. Puedes cambiar nombre, colores, formato y contenido informativo.</p></div><span class="rounded-full bg-white px-3 py-1 text-xs font-bold text-blue-700 shadow-sm">{{ $templates->count() }} estilos disponibles</span></div></div>
 
     <div class="grid items-start gap-6 xl:grid-cols-[310px_minmax(0,1fr)]">
@@ -660,15 +680,15 @@
         <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <div class="mb-4 flex flex-wrap items-center justify-between gap-3"><div><p class="text-xs font-bold uppercase tracking-widest text-slate-400">Vista previa en vivo</p><h2 id="preview-template-name" class="mt-1 text-xl font-black text-slate-900">Factura A4</h2></div><span id="preview-template-format" class="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600">A4 · Láser B/N</span></div>
             <div id="invoice-preview" class="invoice-preview mx-auto max-w-[760px] border border-slate-300 bg-white p-5 shadow-inner sm:p-8" aria-live="polite"></div>
-            <div class="mt-5 flex flex-wrap justify-end gap-2"><button type="button" id="edit-template-button" class="rounded-xl bg-slate-100 px-4 py-2.5 text-sm font-bold text-slate-700 transition hover:bg-slate-200">Editar estilo</button><form id="select-template-form" method="post" action="">@csrf<button id="select-template-button" class="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-blue-700">Usar esta plantilla</button></form></div>
+            <div class="mt-5 flex flex-wrap justify-end gap-2"><button type="button" id="edit-template-button" class="rounded-xl bg-slate-100 px-4 py-2.5 text-sm font-bold text-slate-700 transition hover:bg-slate-200">Editar estilo</button><form id="select-template-form" method="post" action="">@csrf<input type="hidden" name="_tab" value="templates-panel"><button id="select-template-button" class="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-blue-700">Usar esta plantilla</button></form></div>
         </div>
     </div>
 </section>
 
-<div id="template-edit-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="template-modal-title">
-    <div class="w-full max-w-xl rounded-2xl bg-white p-6 shadow-2xl">
+<div id="template-edit-modal" data-modal-dialog class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="template-modal-title">
+    <div class="w-full max-w-xl max-h-[92dvh] overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
         <div class="flex items-start justify-between gap-4"><div><p class="text-xs font-bold uppercase tracking-widest text-blue-600">Configuración visual</p><h2 id="template-modal-title" class="mt-1 text-xl font-black text-slate-900">Editar plantilla</h2></div><button type="button" id="close-template-modal" class="rounded-lg px-2 py-1 text-xl text-slate-400 hover:bg-slate-100" aria-label="Cerrar">×</button></div>
-        <form id="template-edit-form" class="mt-5 grid gap-4 sm:grid-cols-2" method="post">@csrf @method('PUT')
+        <form id="template-edit-form" class="mt-5 grid gap-4 sm:grid-cols-2" method="post">@csrf @method('PUT')<input type="hidden" name="_tab" value="templates-panel">
             <label class="sm:col-span-2">Nombre<input class="company-input" id="template-name" name="name" placeholder="Ej. A4 corporativa" required></label>
             <label class="sm:col-span-2">Descripción<textarea class="company-input" id="template-description" name="description" rows="2" placeholder="Ej. Presentación sobria para clientes empresariales" required></textarea></label>
                     <label>Formato de papel<select class="company-input" id="template-paper-size" name="paper_size" required><option value="A4">A4 · hoja completa</option><option value="LETTER">Carta / Letter</option><option value="LASER_80MM">80 mm · recibo</option></select></label>
@@ -682,8 +702,8 @@
     </div>
 </div>
 
-<div id="fiscal-edit-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="fiscal-modal-title">
-    <div class="w-full max-w-xl rounded-2xl bg-white p-6 shadow-2xl">
+<div id="fiscal-edit-modal" data-modal-dialog class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="fiscal-modal-title">
+    <div class="w-full max-w-xl max-h-[92dvh] overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
         <div class="flex items-start justify-between gap-4">
             <div>
                 <p class="text-xs font-bold uppercase tracking-widest text-blue-600">Comprobantes Fiscales</p>
@@ -695,6 +715,7 @@
         <form id="fiscal-edit-form" class="mt-5 space-y-4" method="post" enctype="multipart/form-data">
             @csrf
             @method('PUT')
+            <input type="hidden" name="_tab" value="fiscal-panel">
             
             <div class="grid gap-3 sm:grid-cols-2">
                 <div>
@@ -808,10 +829,24 @@
 (() => {
     const panels = document.querySelectorAll('.company-panel');
     const tabs = document.querySelectorAll('.company-tab');
+    const activateCompanyPanel = (panelId, syncHash = false) => {
+        panels.forEach((panel) => panel.classList.toggle('hidden', panel.id !== panelId));
+        tabs.forEach((item) => {
+            const active = item.dataset.panel === panelId;
+            item.classList.toggle('company-tab-active', active);
+            item.setAttribute('aria-selected', String(active));
+        });
+        if (syncHash) {
+            try { history.replaceState(null, '', '#' + panelId); } catch (_) {}
+        }
+    };
     tabs.forEach((tab) => tab.addEventListener('click', () => {
-        panels.forEach((panel) => panel.classList.toggle('hidden', panel.id !== tab.dataset.panel));
-        tabs.forEach((item) => { const active = item === tab; item.classList.toggle('company-tab-active', active); item.setAttribute('aria-selected', String(active)); });
+        if (tab.dataset.panel) activateCompanyPanel(tab.dataset.panel, true);
     }));
+    const hashPanel = window.location.hash ? window.location.hash.slice(1) : '';
+    if (hashPanel && document.querySelector(`.company-tab[data-panel="${hashPanel}"]`) && !document.querySelector('[role="alert"]')) {
+        activateCompanyPanel(hashPanel, false);
+    }
 
     document.querySelectorAll('[data-fiscal-width]').forEach((el) => {
         el.style.width = el.getAttribute('data-fiscal-width') + '%';

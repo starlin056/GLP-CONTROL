@@ -2,21 +2,24 @@
 @section('title', 'Cuentas por cobrar')
 @section('heading', 'Cuentas por cobrar')
 @section('content')
-<div class="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-    <div>
-        <p class="text-xs font-bold uppercase tracking-widest text-blue-600">Comercial</p>
-        <h1 class="mt-1 text-3xl font-black text-slate-900">Cuentas por cobrar</h1>
-        <p class="mt-1 text-sm text-slate-500">Cartera abierta, antigüedad y cobros del período.</p>
-    </div>
-    @can('receivables.export')<a class="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-center text-sm font-bold" href="{{ route('receivables.export') }}">Exportar CSV</a>@endcan
-</div>
-@if(session('status'))<div class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">{{ session('status') }}</div>@endif
-@if($errors->any())<div class="mb-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{{ $errors->first() }}</div>@endif
+<x-page-header
+    eyebrow="Comercial"
+    title="Cuentas por cobrar"
+    description="Cartera abierta, antigüedad y cobros del período."
+>
+    <x-slot:actions>
+        @can('receivables.export')
+            <a class="inline-flex min-h-11 items-center rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-center text-sm font-bold text-slate-700 hover:bg-slate-50" href="{{ route('receivables.export') }}">Exportar CSV</a>
+        @endcan
+    </x-slot:actions>
+</x-page-header>
+@if(session('status'))<div class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800" role="status">{{ session('status') }}</div>@endif
+@if($errors->any())<div class="mb-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert">{{ $errors->first() }}</div>@endif
 
 <form method="get" class="mb-6 flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4">
     <label class="text-xs font-bold uppercase text-slate-500">Desde<input type="date" name="from" value="{{ $from }}" class="mt-1 block rounded-xl border border-slate-300 px-3 py-2 text-sm"></label>
     <label class="text-xs font-bold uppercase text-slate-500">Hasta<input type="date" name="to" value="{{ $to }}" class="mt-1 block rounded-xl border border-slate-300 px-3 py-2 text-sm"></label>
-    <button class="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white">Actualizar período</button>
+    <button class="min-h-11 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white">Actualizar período</button>
 </form>
 
 <div class="mb-6 grid gap-3 md:grid-cols-4">
@@ -35,9 +38,9 @@
 
 <section class="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
     <div class="border-b border-slate-100 p-5"><h2 class="font-black">Cartera abierta</h2></div>
-    <div class="overflow-x-auto">
-        <table class="min-w-full text-sm">
-            <thead class="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th class="px-5 py-3">Cliente</th><th class="px-5 py-3">Factura a crédito</th><th class="px-5 py-3">Vence</th><th class="px-5 py-3">Saldo</th><th class="px-5 py-3"></th></tr></thead>
+    <div class="table-scroll table-scroll-sticky">
+        <table class="min-w-[600px] w-full text-sm">
+            <thead class="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th class="px-5 py-3">Cliente</th><th class="px-5 py-3">Factura a crédito</th><th class="px-5 py-3">Vence</th><th class="px-5 py-3">Saldo</th><th class="px-5 py-3">Acción</th></tr></thead>
             <tbody class="divide-y divide-slate-100">
                 @forelse($portfolio['open'] as $row)
                     @php($invoice = $row['receivable']->invoice)
@@ -49,9 +52,9 @@
                                 <a class="mt-0.5 block text-xs font-bold text-blue-700" href="{{ route('sales.show', $invoice->sale) }}">{{ $invoice->sale->sale_number }}</a>
                             @endif
                         </td>
-                        <td class="px-5 py-3">{{ $row['receivable']->due_at->format('d/m/Y') }}</td>
-                        <td class="px-5 py-3 font-bold">RD$ {{ number_format((float) $row['balance'], 2) }}</td>
-                        <td class="px-5 py-3 text-right"><a class="font-bold text-blue-700" href="{{ route('receivables.show', $row['receivable']) }}">Cobrar</a></td>
+                        <td class="whitespace-nowrap px-5 py-3">{{ $row['receivable']->due_at->format('d/m/Y') }}</td>
+                        <td class="whitespace-nowrap px-5 py-3 font-bold">RD$ {{ number_format((float) $row['balance'], 2) }}</td>
+                        <td class="whitespace-nowrap px-5 py-3 text-right"><a class="font-bold text-blue-700" href="{{ route('receivables.show', $row['receivable']) }}">Cobrar</a></td>
                     </tr>
                 @empty
                     <tr><td class="px-5 py-8 text-slate-500" colspan="5">No hay saldos abiertos.</td></tr>
@@ -66,8 +69,8 @@
         <h2 class="font-black">Cobros del período</h2>
         <p class="mt-1 text-sm text-slate-500">Cada cobro queda ligado a la factura que se emitió a crédito.</p>
     </div>
-    <div class="overflow-x-auto">
-        <table class="min-w-full text-sm">
+    <div class="table-scroll table-scroll-sticky">
+        <table class="min-w-[640px] w-full text-sm">
             <thead class="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th class="px-5 py-3">Recibo</th><th class="px-5 py-3">Cliente</th><th class="px-5 py-3">Factura a crédito</th><th class="px-5 py-3">Método</th><th class="px-5 py-3">Monto</th></tr></thead>
             <tbody class="divide-y divide-slate-100">
                 @forelse($collections['receipts'] as $receipt)

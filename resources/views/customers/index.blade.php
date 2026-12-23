@@ -2,15 +2,13 @@
 @section('title', 'Clientes · GLP Control')
 @section('heading', 'Clientes')
 @section('content')
-<div class="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-    <div>
-        <p class="text-xs font-bold uppercase tracking-widest text-blue-600">Comercial</p>
-        <h1 class="mt-1 text-3xl font-black text-slate-900">Clientes</h1>
-        <p class="mt-1 text-sm text-slate-500">El RNC o la cédula se consultan en la DGII antes de guardar la ficha.</p>
-    </div>
-</div>
-@if(session('status'))<div class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">{{ session('status') }}</div>@endif
-@if($errors->any())<div class="mb-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{{ $errors->first() }}</div>@endif
+<x-page-header
+    eyebrow="Comercial"
+    title="Clientes"
+    description="El RNC o la cédula se consultan en la DGII antes de guardar la ficha."
+/>
+@if(session('status'))<div class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800" role="status">{{ session('status') }}</div>@endif
+@if($errors->any())<div class="mb-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert">{{ $errors->first() }}</div>@endif
 
 @can('customers.create')
 <details class="mb-6 overflow-hidden rounded-3xl border border-blue-200 bg-white shadow-sm" {{ $errors->any() ? 'open' : '' }}>
@@ -19,50 +17,57 @@
         @csrf
         <label class="text-sm font-semibold text-slate-700">Tipo
             <select name="type" class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-sm">
-                <option value="business">Empresa</option>
-                <option value="individual">Persona</option>
+                <option value="business" @selected(old('type', 'business') === 'business')>Empresa</option>
+                <option value="individual" @selected(old('type') === 'individual')>Persona</option>
             </select>
         </label>
         <label class="text-sm font-semibold text-slate-700">RNC o cédula
-            <input name="tax_id" data-rnc-input class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-sm" placeholder="9 u 11 dígitos">
+            <input name="tax_id" value="{{ old('tax_id') }}" data-rnc-input class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-sm" placeholder="9 u 11 dígitos">
             <span data-rnc-status class="mt-1 block text-xs font-semibold text-slate-500">Al completar el número se consulta la DGII.</span>
         </label>
         <label class="text-sm font-semibold text-slate-700">Razón social
-            <input name="legal_name" data-rnc-legal required class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-sm">
+            <input name="legal_name" value="{{ old('legal_name') }}" data-rnc-legal required class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-sm">
         </label>
         <label class="text-sm font-semibold text-slate-700">Nombre comercial
-            <input name="trade_name" data-rnc-trade class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-sm">
+            <input name="trade_name" value="{{ old('trade_name') }}" data-rnc-trade class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-sm">
         </label>
         <label class="text-sm font-semibold text-slate-700">Correo
-            <input type="email" name="email" class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-sm">
+            <input type="email" name="email" value="{{ old('email') }}" class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-sm">
         </label>
         <label class="text-sm font-semibold text-slate-700">Teléfono
-            <input name="phone" class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-sm">
+            <input name="phone" value="{{ old('phone') }}" class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-sm">
         </label>
         <label class="text-sm font-semibold text-slate-700 md:col-span-3">Sucursal principal
             <select name="primary_station_id" class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-sm">
                 <option value="">Sin sucursal principal</option>
-                @foreach($stations as $station)<option value="{{ $station->id }}">{{ $station->name }}</option>@endforeach
+                @foreach($stations as $station)<option value="{{ $station->id }}" @selected((string) old('primary_station_id') === (string) $station->id)>{{ $station->name }}</option>@endforeach
             </select>
         </label>
         @can('customers.manage_credit')
             <label class="text-sm font-semibold text-slate-700">Límite de crédito RD$
-                <input type="number" step="0.01" min="0" name="credit_limit" value="0" class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-sm">
+                <input type="number" inputmode="decimal" step="0.01" min="0" name="credit_limit" value="{{ old('credit_limit', 0) }}" class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-sm">
             </label>
             <label class="text-sm font-semibold text-slate-700">Días de crédito
-                <input type="number" min="0" name="credit_days" value="0" class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-sm">
+                <input type="number" inputmode="numeric" min="0" name="credit_days" value="{{ old('credit_days', 0) }}" class="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-sm">
             </label>
         @endcan
-        <div class="md:col-span-3"><button class="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white">Guardar cliente</button></div>
+        <div class="md:col-span-3"><button type="submit" class="min-h-11 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-blue-700">Guardar cliente</button></div>
     </form>
 </details>
 @endcan
 
-<form method="get" class="mb-4 flex flex-col gap-2 sm:flex-row">
-    <input type="search" name="search" value="{{ request('search') }}" placeholder="Buscar por nombre o RNC" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm sm:max-w-sm">
-    <button class="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white">Buscar</button>
-    @if(request('search'))<a href="{{ route('customers.index') }}" class="rounded-xl border border-slate-300 px-4 py-2.5 text-center text-sm font-bold text-slate-600">Limpiar</a>@endif
-</form>
+<x-filter-bar
+    :action="route('customers.index')"
+    :reset-url="route('customers.index')"
+    :active-filters="[['label' => 'Búsqueda', 'value' => request('search')]]"
+    submit-label="Buscar"
+    aria-label="Buscar clientes"
+>
+    <div class="min-w-0 sm:col-span-2">
+        <label for="customer-search" class="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-600">Nombre o RNC</label>
+        <input id="customer-search" type="search" name="search" value="{{ request('search') }}" placeholder="Buscar por nombre o RNC" class="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm">
+    </div>
+</x-filter-bar>
 
 <section class="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
     <div class="overflow-x-auto">

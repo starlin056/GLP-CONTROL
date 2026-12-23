@@ -126,41 +126,73 @@
     </section>
 </div>
 
-<div id="maintenance-modal" class="fixed inset-0 z-50 hidden overflow-y-auto bg-slate-950/60 p-4 backdrop-blur-sm">
-    <div class="mx-auto my-4 max-w-4xl rounded-2xl border border-red-100 bg-gradient-to-br from-red-50 via-white to-white shadow-2xl">
-        <div class="flex items-start justify-between border-b border-red-100 px-6 py-5"><div><p class="text-xs font-bold uppercase tracking-[0.18em] text-blue-600">Agenda segura</p><h2 id="maintenance-modal-title" class="mt-1 text-xl font-black text-slate-900">Agendar mantenimiento</h2><p class="mt-1 text-xs text-slate-500">Los campos muestran ejemplos para evitar registros ambiguos.</p></div><button type="button" data-maintenance-close class="rounded-lg px-3 py-1 text-2xl text-slate-400 hover:bg-white hover:text-slate-700">×</button></div>
-        <form id="maintenance-form" method="post" action="{{ route('maintenance.store') }}" enctype="multipart/form-data" class="p-6">
-            @csrf<input id="maintenance-method" type="hidden" name="_method" value="">
-            <div class="grid gap-4 md:grid-cols-2">
-                <label class="block"><span class="field-label">Activo relacionado</span><select id="maintenance-asset-type" name="asset_type" class="field-input"><option value="station">Estación</option><option value="tank">Tanque</option><option value="dispenser">Dispensador</option></select></label>
-                <label class="block"><span class="field-label">Equipo o ubicación</span><select id="maintenance-asset-id" name="asset_id" class="field-input"></select></label>
-                <label class="block md:col-span-2"><span class="field-label">Título del mantenimiento</span><input name="title" id="maintenance-title" class="field-input" placeholder="Ej. Inspección visual de válvula del tanque principal" required></label>
-                <label class="block"><span class="field-label">Tipo</span><select name="maintenance_type" id="maintenance-type" class="field-input">@foreach($typeLabels as $key => $label)<option value="{{ $key }}">{{ $label }}</option>@endforeach</select></label>
-                <label class="block"><span class="field-label">Prioridad</span><select name="priority" id="maintenance-priority" class="field-input">@foreach($priorityLabels as $key => $label)<option value="{{ $key }}" @selected($key === 'medium')>{{ $label }}</option>@endforeach</select></label>
-                <label class="block"><span class="field-label">Fecha y hora programada</span><input type="datetime-local" name="scheduled_for" id="maintenance-scheduled" class="field-input"><span class="field-help">Ej. 15/08/2026 08:00. Momento previsto para iniciar.</span></label>
-                <label class="block"><span class="field-label">Fecha límite</span><input type="date" name="due_date" id="maintenance-due" class="field-input" required><span class="field-help">Ej. 15/08/2026. A partir de aquí se notifica como vencido.</span></label>
-                <label class="block"><span class="field-label">Repetir cada (días)</span><input type="number" min="1" max="3650" name="repeat_interval_days" id="maintenance-repeat" class="field-input" placeholder="Ej. 180"><span class="field-help">Opcional para inspecciones semestrales o anuales.</span></label>
-                <label class="block"><span class="field-label">Responsable</span><select name="assigned_to" id="maintenance-assigned" class="field-input"><option value="">Sin asignar</option>@foreach($assignees as $assignee)<option value="{{ $assignee->id }}">{{ $assignee->name }} · {{ $assignee->role_label }}</option>@endforeach</select></label>
-                <label class="block"><span class="field-label">Proveedor o técnico</span><input name="vendor" id="maintenance-vendor" class="field-input" placeholder="Ej. Taller certificado GLP del Caribe"></label>
-                <label class="block"><span class="field-label">Costo estimado (RD$)</span><input type="number" min="0" step="0.01" name="estimated_cost" id="maintenance-estimated" class="field-input" placeholder="Ej. 12500.00"></label>
-                <label class="block md:col-span-2"><span class="field-label">Descripción / alcance</span><textarea name="description" id="maintenance-description" rows="3" class="field-input" placeholder="Ej. Revisar conexiones, válvula de seguridad, corrosión y dejar evidencia fotográfica."></textarea></label>
-                <label class="block md:col-span-2"><span class="field-label">Evidencia o cotización</span><input type="file" name="attachment" accept=".pdf,.jpg,.jpeg,.png,.webp" class="field-input file:mr-3 file:rounded-lg file:border-0 file:bg-blue-50 file:px-3 file:py-2 file:font-semibold file:text-blue-700"><span class="field-help">PDF, JPG, PNG o WEBP · máximo 10 MB.</span></label>
-            </div>
-            <div class="mt-6 flex justify-end gap-3"><button type="button" data-maintenance-close class="rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-bold text-slate-600 hover:bg-slate-50">Cerrar</button><button class="rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-blue-600/20 hover:bg-blue-700">Guardar mantenimiento</button></div>
-        </form>
-    </div>
-</div>
+<x-modal
+    id="maintenance-modal"
+    title-id="maintenance-modal-title"
+    eyebrow="Agenda segura"
+    title="Agendar mantenimiento"
+    description="Los campos muestran ejemplos para evitar registros ambiguos."
+    max-width="max-w-4xl"
+    header-class="border-b border-slate-100 bg-slate-50/90 text-slate-900"
+>
+    <form id="maintenance-form" method="post" action="{{ route('maintenance.store') }}" enctype="multipart/form-data" class="p-5 sm:p-6">
+        @csrf<input id="maintenance-method" type="hidden" name="_method" value="">
+        <div class="grid gap-4 md:grid-cols-2">
+            <label class="block">Activo relacionado<select id="maintenance-asset-type" name="asset_type"><option value="station">Estación</option><option value="tank">Tanque</option><option value="dispenser">Dispensador</option></select></label>
+            <label class="block">Equipo o ubicación<select id="maintenance-asset-id" name="asset_id"></select></label>
+            <label class="block md:col-span-2">Título del mantenimiento<input name="title" id="maintenance-title" placeholder="Ej. Inspección visual de válvula del tanque principal" required></label>
+            <label class="block">Tipo<select name="maintenance_type" id="maintenance-type">@foreach($typeLabels as $key => $label)<option value="{{ $key }}">{{ $label }}</option>@endforeach</select></label>
+            <label class="block">Prioridad<select name="priority" id="maintenance-priority">@foreach($priorityLabels as $key => $label)<option value="{{ $key }}" @selected($key === 'medium')>{{ $label }}</option>@endforeach</select></label>
+            <label class="block">Fecha y hora programada<input type="datetime-local" name="scheduled_for" id="maintenance-scheduled"><span class="mt-1 block text-xs font-normal text-slate-500">Momento previsto para iniciar.</span></label>
+            <label class="block">Fecha límite<input type="date" name="due_date" id="maintenance-due" required><span class="mt-1 block text-xs font-normal text-slate-500">A partir de aquí se notifica como vencido.</span></label>
+            <label class="block">Repetir cada (días)<input type="number" min="1" max="3650" name="repeat_interval_days" id="maintenance-repeat" placeholder="Ej. 180"><span class="mt-1 block text-xs font-normal text-slate-500">Opcional para inspecciones periódicas.</span></label>
+            <label class="block">Responsable<select name="assigned_to" id="maintenance-assigned"><option value="">Sin asignar</option>@foreach($assignees as $assignee)<option value="{{ $assignee->id }}">{{ $assignee->name }} · {{ $assignee->role_label }}</option>@endforeach</select></label>
+            <label class="block">Proveedor o técnico<input name="vendor" id="maintenance-vendor" placeholder="Ej. Taller certificado GLP del Caribe"></label>
+            <label class="block">Costo estimado (RD$)<input type="number" min="0" step="0.01" name="estimated_cost" id="maintenance-estimated" placeholder="Ej. 12500.00"></label>
+            <label class="block md:col-span-2">Descripción / alcance<textarea name="description" id="maintenance-description" rows="3" placeholder="Ej. Revisar conexiones, válvula de seguridad, corrosión y dejar evidencia fotográfica."></textarea></label>
+            <label class="block md:col-span-2">Evidencia o cotización<input type="file" name="attachment" accept=".pdf,.jpg,.jpeg,.png,.webp"><span class="mt-1 block text-xs font-normal text-slate-500">PDF, JPG, PNG o WEBP · máximo 10 MB.</span></label>
+        </div>
+        <div class="sticky bottom-0 -mx-5 mt-6 flex flex-wrap justify-end gap-3 border-t border-slate-100 bg-white/95 px-5 py-4 backdrop-blur-xs sm:-mx-6 sm:px-6">
+            <button type="button" data-modal-close class="min-h-11 rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50">Cancelar</button>
+            <button type="submit" class="min-h-11 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-blue-700">Guardar mantenimiento</button>
+        </div>
+    </form>
+</x-modal>
 
-<div id="complete-modal" class="fixed inset-0 z-50 hidden bg-slate-950/60 p-4 backdrop-blur-sm"><div class="mx-auto mt-[12vh] max-w-lg rounded-2xl bg-white shadow-2xl"><div class="border-b border-slate-100 px-6 py-5"><h2 class="text-xl font-black text-slate-900">Cerrar mantenimiento</h2><p class="mt-1 text-sm text-slate-500">Registra la evidencia final. El historial se conserva y, si aplica, se crea la próxima fecha.</p></div><form id="complete-form" method="post" class="p-6">@csrf<input type="hidden" name="_method" value="PATCH"><label class="block"><span class="field-label">Costo real (RD$)</span><input type="number" min="0" step="0.01" name="actual_cost" class="field-input" placeholder="Ej. 11800.00"></label><label class="mt-4 block"><span class="field-label">Notas de finalización</span><textarea name="completion_notes" rows="4" required class="field-input" placeholder="Ej. Se cambió la válvula, se realizó prueba de hermeticidad y quedó operativa."></textarea></label><div class="mt-6 flex justify-end gap-3"><button type="button" data-complete-close class="rounded-xl border border-slate-200 px-5 py-3 text-sm font-bold text-slate-600">Cerrar</button><button class="rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white hover:bg-emerald-700">Confirmar completado</button></div></form></div></div>
+<x-modal
+    id="complete-modal"
+    title="Cerrar mantenimiento"
+    description="Registra la evidencia final. El historial se conserva y, si aplica, se crea la próxima fecha."
+    max-width="max-w-lg"
+>
+    <form id="complete-form" method="post" class="p-5 sm:p-6">
+        @csrf<input type="hidden" name="_method" value="PATCH">
+        <div class="space-y-4">
+            <label class="block">Costo real (RD$)<input type="number" inputmode="decimal" min="0" step="0.01" name="actual_cost" placeholder="Ej. 11800.00"></label>
+            <label class="block">Notas de finalización<textarea name="completion_notes" rows="4" required placeholder="Ej. Se cambió la válvula, se realizó prueba de hermeticidad y quedó operativa."></textarea></label>
+        </div>
+        <div class="sticky bottom-0 -mx-5 mt-6 flex flex-wrap justify-end gap-3 border-t border-slate-100 bg-white/95 px-5 py-4 sm:-mx-6 sm:px-6">
+            <button type="button" data-modal-close class="min-h-11 rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-bold text-slate-700">Cancelar</button>
+            <button type="submit" class="min-h-11 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-700">Confirmar completado</button>
+        </div>
+    </form>
+</x-modal>
 
-<div id="cancel-modal" class="fixed inset-0 z-50 hidden bg-slate-950/60 p-4 backdrop-blur-sm"><div class="mx-auto mt-[12vh] max-w-lg rounded-2xl bg-white shadow-2xl"><div class="border-b border-slate-100 px-6 py-5"><h2 class="text-xl font-black text-slate-900">Cancelar mantenimiento</h2><p class="mt-1 text-sm text-slate-500">La tarea no se elimina: se conserva con la razón de cancelación.</p></div><form id="cancel-form" method="post" class="p-6">@csrf<input type="hidden" name="_method" value="PATCH"><label class="block"><span class="field-label">Motivo de cancelación</span><textarea name="cancellation_reason" rows="4" required class="field-input" placeholder="Ej. El proveedor reprogramó la visita para el 20/08/2026."></textarea></label><div class="mt-6 flex justify-end gap-3"><button type="button" data-cancel-close class="rounded-xl border border-slate-200 px-5 py-3 text-sm font-bold text-slate-600">Cerrar</button><button class="rounded-xl bg-red-600 px-5 py-3 text-sm font-bold text-white hover:bg-red-700">Confirmar cancelación</button></div></form></div></div>
-
-<style nonce="{{ $cspNonce ?? '' }}">
-    .field-label { display:block; margin-bottom:.35rem; font-size:.75rem; font-weight:800; color:#334155; }
-    .field-input { display:block; width:100%; border-radius:.75rem; border:1px solid #cbd5e1; background:rgba(255,255,255,.94); padding:.68rem .8rem; font-size:.875rem; color:#0f172a; outline:none; }
-    .field-input:focus { border-color:#2563eb; box-shadow:0 0 0 3px rgba(37,99,235,.12); }
-    .field-help { display:block; margin-top:.3rem; font-size:.7rem; color:#64748b; }
-</style>
+<x-modal
+    id="cancel-modal"
+    title="Cancelar mantenimiento"
+    description="La tarea no se elimina: se conserva con la razón de cancelación."
+    max-width="max-w-lg"
+>
+    <form id="cancel-form" method="post" class="p-5 sm:p-6">
+        @csrf<input type="hidden" name="_method" value="PATCH">
+        <label class="block">Motivo de cancelación<textarea name="cancellation_reason" rows="4" required placeholder="Ej. El proveedor reprogramó la visita para el 20/08/2026."></textarea></label>
+        <div class="sticky bottom-0 -mx-5 mt-6 flex flex-wrap justify-end gap-3 border-t border-slate-100 bg-white/95 px-5 py-4 sm:-mx-6 sm:px-6">
+            <button type="button" data-modal-close class="min-h-11 rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-bold text-slate-700">Cancelar</button>
+            <button type="submit" class="min-h-11 rounded-xl bg-red-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-red-700">Confirmar cancelación</button>
+        </div>
+    </form>
+</x-modal>
 
 <script nonce="{{ $cspNonce ?? '' }}">
     (() => {
@@ -171,6 +203,7 @@
         const assetSelect = document.querySelector('#maintenance-asset-id');
         const baseUrl = @json(url('/maintenance'));
         const storeUrl = @json(route('maintenance.store'));
+        const openModal = (el, trigger) => window.GlpModal ? window.GlpModal.open(el, trigger) : el.classList.remove('hidden');
         const setAssets = (selected = '') => {
             assetSelect.innerHTML = '';
             assetOptions.filter((asset) => asset.type === typeSelect.value).forEach((asset) => {
@@ -187,8 +220,7 @@
             setAssets();
         };
 
-        document.querySelectorAll('[data-maintenance-open="new"]').forEach((button) => button.addEventListener('click', () => { resetForm(); modal.classList.remove('hidden'); }));
-        document.querySelectorAll('[data-maintenance-close]').forEach((button) => button.addEventListener('click', () => modal.classList.add('hidden')));
+        document.querySelectorAll('[data-maintenance-open="new"]').forEach((button) => button.addEventListener('click', () => { resetForm(); openModal(modal, button); }));
         typeSelect?.addEventListener('change', () => setAssets());
 
         document.querySelectorAll('[data-maintenance-edit]').forEach((button) => button.addEventListener('click', () => {
@@ -207,18 +239,22 @@
             document.querySelector('#maintenance-assigned').value = button.dataset.maintenanceAssigned || '';
             document.querySelector('#maintenance-vendor').value = button.dataset.maintenanceVendor || '';
             document.querySelector('#maintenance-estimated').value = button.dataset.maintenanceEstimated || '';
-            modal.classList.remove('hidden');
+            openModal(modal, button);
         }));
 
         const completeModal = document.querySelector('#complete-modal');
         const completeForm = document.querySelector('#complete-form');
-        document.querySelectorAll('[data-maintenance-complete]').forEach((button) => button.addEventListener('click', () => { completeForm.action = `${baseUrl}/${button.dataset.maintenanceComplete}/complete`; completeModal.classList.remove('hidden'); }));
-        document.querySelector('[data-complete-close]')?.addEventListener('click', () => completeModal.classList.add('hidden'));
+        document.querySelectorAll('[data-maintenance-complete]').forEach((button) => button.addEventListener('click', () => {
+            completeForm.action = `${baseUrl}/${button.dataset.maintenanceComplete}/complete`;
+            openModal(completeModal, button);
+        }));
 
         const cancelModal = document.querySelector('#cancel-modal');
         const cancelForm = document.querySelector('#cancel-form');
-        document.querySelectorAll('[data-maintenance-cancel]').forEach((button) => button.addEventListener('click', () => { cancelForm.action = `${baseUrl}/${button.dataset.maintenanceCancel}/cancel`; cancelModal.classList.remove('hidden'); }));
-        document.querySelector('[data-cancel-close]')?.addEventListener('click', () => cancelModal.classList.add('hidden'));
+        document.querySelectorAll('[data-maintenance-cancel]').forEach((button) => button.addEventListener('click', () => {
+            cancelForm.action = `${baseUrl}/${button.dataset.maintenanceCancel}/cancel`;
+            openModal(cancelModal, button);
+        }));
         setAssets();
     })();
 </script>

@@ -1,5 +1,5 @@
-<div id="system-updates-modal" class="fixed inset-0 z-[70] hidden items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm transition-opacity" role="dialog" aria-modal="true" aria-labelledby="system-updates-title">
-    <div class="relative w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden rounded-3xl bg-white shadow-2xl border border-slate-100">
+<div id="system-updates-modal" data-modal-dialog class="fixed inset-0 z-[70] hidden items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm transition-opacity" role="dialog" aria-modal="true" aria-labelledby="system-updates-title">
+    <div class="relative w-full max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden rounded-3xl bg-white shadow-2xl border border-slate-100">
         <div class="relative bg-gradient-to-r from-slate-900 via-indigo-950 to-blue-900 p-6 text-white shrink-0">
             <div class="flex items-start justify-between gap-4">
                 <div>
@@ -119,13 +119,21 @@
         };
 
         const showModal = () => {
-            modal.classList.remove('hidden');
-            modal.classList.add('flex');
+            if (window.GlpModal) {
+                window.GlpModal.open(modal);
+            } else {
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            }
         };
 
         const hideModal = () => {
-            modal.classList.add('hidden');
-            modal.classList.remove('flex');
+            if (window.GlpModal) {
+                window.GlpModal.close(modal);
+            } else {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
         };
 
         if (closeBtn) closeBtn.addEventListener('click', hideModal);
@@ -136,7 +144,7 @@
         });
 
         document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape' && !modal.classList.contains('hidden')) {
+            if (!window.GlpModal && e.key === 'Escape' && !modal.classList.contains('hidden')) {
                 hideModal();
             }
         });
