@@ -29,6 +29,7 @@ class InvoiceExportMailNotification extends Notification
         public array $artifacts,
         public ?string $senderNote = null,
         public ?string $requestedByName = null,
+        public int $signedLinkDays = 7,
     ) {}
 
     /**
@@ -45,7 +46,7 @@ class InvoiceExportMailNotification extends Notification
         $companyName = $this->company->trade_name ?: ($this->company->legal_name ?: $appName);
         $companyPhone = trim((string) ($this->company->phone ?? ''));
         $rnc = $this->company->tax_id ?: 'N/D';
-        $supportEmail = (string) config('mail.from.address', 'soporte@funtrekrd.com');
+        $supportEmail = (string) config('mail.from.address', 'info@peguerogas.com');
         $totalCount = (int) ($this->summary['total_count'] ?? 0);
         $validCount = (int) ($this->summary['valid_count'] ?? 0);
         $voidedCount = (int) ($this->summary['voided_count'] ?? 0);
@@ -119,6 +120,7 @@ class InvoiceExportMailNotification extends Notification
                 'byType' => $byType,
                 'artifactsView' => $artifactsView,
                 'hasLinkedFiles' => $hasLinkedFiles,
+                'signedLinkDays' => max(1, $this->signedLinkDays),
             ]
         );
     }

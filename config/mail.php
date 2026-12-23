@@ -112,8 +112,10 @@ return [
     */
 
     'from' => [
-        'address' => env('MAIL_FROM_ADDRESS', 'hello@example.com'),
+        'address' => env('MAIL_FROM_ADDRESS', 'info@peguerogas.com'),
         'name' => env('MAIL_FROM_NAME', env('APP_NAME', 'Laravel')),
     ],
+
+    'invoice_export_max_attachment_mb' => (int) env('INVOICE_EXPORT_MAX_ATTACHMENT_MB', 12),
 
 ];

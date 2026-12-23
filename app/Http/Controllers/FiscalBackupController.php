@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Company;
 use App\Services\AuditService;
 use App\Services\FiscalBackupService;
+use App\Services\MonthlyInvoiceAutoSendService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -166,6 +167,16 @@ class FiscalBackupController extends Controller
                 false,
                 $explicit
             );
+
+            if ($result['ok'] && ! empty($result['recipients'])) {
+                app(MonthlyInvoiceAutoSendService::class)->rememberRecipients(
+                    company: $company,
+                    emails: $result['recipients'],
+                    userId: $request->user()?->id,
+                    source: 'manual_backup',
+                    markSentNow: true
+                );
+            }
 
             $audit->record($request, 'fiscal_backup_emailed', 'companies', $company, [
                 'from' => $from->toDateString(),

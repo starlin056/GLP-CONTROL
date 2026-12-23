@@ -284,6 +284,10 @@ Route::middleware('auth')->group(function () {
                 Route::post('/exportar-facturas/excel', [InvoiceExportController::class, 'downloadExcel'])->middleware('throttle:critical')->name('invoice-exports.excel');
                 Route::post('/exportar-facturas/correo', [InvoiceExportController::class, 'sendEmail'])->middleware('throttle:critical')->name('invoice-exports.email');
                 Route::post('/exportar-facturas/correo-prueba', [InvoiceExportController::class, 'sendTestEmail'])->middleware('throttle:critical')->name('invoice-exports.email-test');
+                Route::post('/exportar-facturas/programacion', [InvoiceExportController::class, 'updateMonthlySchedule'])->middleware('throttle:critical')->name('invoice-exports.schedule.update');
+                Route::post('/exportar-facturas/destinatarios', [InvoiceExportController::class, 'storeRecipient'])->middleware('throttle:critical')->name('invoice-exports.recipients.store');
+                Route::patch('/exportar-facturas/destinatarios/{recipient}/toggle', [InvoiceExportController::class, 'toggleRecipient'])->middleware('throttle:critical')->name('invoice-exports.recipients.toggle');
+                Route::delete('/exportar-facturas/destinatarios/{recipient}', [InvoiceExportController::class, 'destroyRecipient'])->middleware('throttle:critical')->name('invoice-exports.recipients.destroy');
                 Route::get('/exportar-facturas/archivo/{company}/{file}', [InvoiceExportController::class, 'signedDownload'])
                     ->where('company', '[0-9]+')
                     ->where('file', '[A-Za-z0-9._-]+')

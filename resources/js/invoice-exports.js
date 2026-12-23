@@ -18,6 +18,7 @@ export function initInvoiceExports() {
     const idsInput = form.querySelector('[data-export-ids-input]');
     const coverToggle = form.querySelector('[data-export-cover-toggle]');
     const recipientInput = form.querySelector('[data-export-recipient-email]');
+    const saveRecipientsToggle = form.querySelector('[data-export-save-recipients]');
     const emailPackageSelect = form.querySelector('[data-export-email-package]');
     const emailNoteInput = form.querySelector('[data-export-email-note]');
     const scopeLabel = page.querySelector('[data-export-scope-label]');
@@ -234,6 +235,7 @@ export function initInvoiceExports() {
             invoice_ids: selected,
             include_summary_cover: coverToggle ? coverToggle.checked : true,
             recipient_email: recipientInput?.value?.trim() || null,
+            save_recipients: saveRecipientsToggle ? saveRecipientsToggle.checked : true,
             email_package: emailPackageSelect?.value || 'zip_excel',
             email_note: emailNoteInput?.value?.trim() || null,
         };

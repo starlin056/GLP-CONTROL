@@ -731,7 +731,7 @@ class InvoiceExportsModuleTest extends TestCase
             'mail.default' => 'smtp',
             'mail.mailers.smtp.host' => 'smtp.hostinger.com',
             'mail.mailers.smtp.port' => 465,
-            'mail.from.address' => 'soporte@funtrekrd.com',
+            'mail.from.address' => 'info@peguerogas.com',
         ]);
         Mail::shouldReceive('raw')->once();
         $this->actingAs($owner)->postJson(route('invoice-exports.email-test'), [

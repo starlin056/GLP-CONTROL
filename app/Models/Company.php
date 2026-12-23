@@ -48,6 +48,11 @@ class Company extends Model
         'backup_email',
         'auto_email_invoices',
         'auto_email_attach_xml',
+        'monthly_auto_send_enabled',
+        'monthly_auto_send_package',
+        'monthly_auto_send_window_start',
+        'monthly_auto_send_window_end',
+        'monthly_auto_send_note',
         'address',
         'municipio_code',
         'provincia_code',
@@ -71,6 +76,7 @@ class Company extends Model
             'mseller_enabled' => 'boolean',
             'auto_email_invoices' => 'boolean',
             'auto_email_attach_xml' => 'boolean',
+            'monthly_auto_send_enabled' => 'boolean',
             'mseller_email' => 'encrypted',
             'mseller_password' => 'encrypted',
             'mseller_api_key_testecf' => 'encrypted',
@@ -266,5 +272,7 @@ class Company extends Model
     public function ecfDocuments(): HasMany { return $this->hasMany(EcfDocument::class); }
     public function ecfSequenceVoids(): HasMany { return $this->hasMany(EcfSequenceVoid::class); }
     public function ecfStatusLogs(): HasMany { return $this->hasMany(EcfStatusLog::class); }
+    public function monthlyInvoiceRecipients(): HasMany { return $this->hasMany(CompanyMonthlyInvoiceRecipient::class); }
+    public function monthlyInvoiceDispatchLogs(): HasMany { return $this->hasMany(MonthlyInvoiceDispatchLog::class); }
     public function selectedInvoiceTemplate(): BelongsTo { return $this->belongsTo(InvoiceTemplate::class, 'selected_invoice_template_id'); }
 }

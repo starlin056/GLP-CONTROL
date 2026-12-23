@@ -31,7 +31,7 @@ DOCUMENTOS INCLUIDOS
 ----------------------------------------------------------------------
 @foreach($artifactsView as $item)
 - {{ $item['label'] }} ({{ $item['file_name'] }} · {{ $item['size_formatted'] }})
-  Modo: {{ $item['attached'] ? 'Adjunto directamente en este correo' : 'Disponible mediante enlace seguro (válido 7 días)' }}
+  Modo: {{ $item['attached'] ? 'Adjunto directamente en este correo' : 'Disponible mediante enlace seguro (válido '.($signedLinkDays ?? 7).' días)' }}
 @if(!empty($item['signed_url']))
   Descarga directa: {{ $item['signed_url'] }}
 @endif

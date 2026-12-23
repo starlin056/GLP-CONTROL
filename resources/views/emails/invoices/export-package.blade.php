@@ -211,7 +211,7 @@
                                                                 </span>
                                                             @else
                                                                 <span style="display:inline-block;background-color:#dbeafe;color:#1d4ed8;font-size:10px;font-weight:800;padding:3px 9px;border-radius:999px;letter-spacing:.3px;">
-                                                                    Enlace de descarga segura (válido 7 días)
+                                                                    Enlace de descarga segura (válido {{ $signedLinkDays ?? 7 }} días)
                                                                 </span>
                                                             @endif
                                                         </p>
@@ -231,7 +231,7 @@
                                                 </table>
                                             @elseif(!empty($item['signed_url']))
                                                 <p style="margin:10px 0 0;padding-top:8px;border-top:1px dashed #e2e8f0;font-size:11px;color:#64748b;">
-                                                    Respaldo en línea (7 días):
+                                                    Respaldo en línea ({{ $signedLinkDays ?? 7 }} días):
                                                     <a href="{{ $item['signed_url'] }}" style="color:#2563eb;font-weight:700;text-decoration:underline;">Descargar copia directa</a>
                                                 </p>
                                             @endif
@@ -247,7 +247,7 @@
                                     <td style="padding:14px 16px 14px 6px;">
                                         <p style="margin:0;color:#065f46;font-size:12px;line-height:1.6;">
                                             <strong>Entrega segura y lista para contabilidad.</strong><br>
-                                            El libro Excel (.xlsx) incluye 3 hojas (<em>Facturas</em>, <em>Resumen</em> y <em>Detalle de ítems</em>) listas para conciliación, y los documentos PDF/ZIP conservan cada Representación Impresa organizada por mes y tipo de comprobante. Los enlaces de respaldo están firmados criptográficamente y permanecen activos durante <strong>7 días</strong>.
+                                            El libro Excel (.xlsx) incluye 3 hojas (<em>Facturas</em>, <em>Resumen</em> y <em>Detalle de ítems</em>) listas para conciliación, y los documentos PDF/ZIP conservan cada Representación Impresa organizada por mes y tipo de comprobante. Los enlaces de respaldo están firmados criptográficamente y permanecen activos durante <strong>{{ $signedLinkDays ?? 7 }} días</strong>.
                                         </p>
                                     </td>
                                 </tr>

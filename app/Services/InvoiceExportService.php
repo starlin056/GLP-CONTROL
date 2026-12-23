@@ -27,7 +27,7 @@ class InvoiceExportService
 {
     public const MAX_CONSOLIDATED_PDF_INVOICES = 200;
 
-    public const MAX_EMAIL_ATTACHMENT_BYTES = 8 * 1024 * 1024; // 8 MB crudos (~10.6 MB Base64 MIME seguro para Gmail/Hostinger)
+    public const MAX_EMAIL_ATTACHMENT_BYTES = 12 * 1024 * 1024; // 12 MB crudos (~16 MB Base64 MIME seguro para Gmail/Hostinger)
 
     public const EMAIL_PACKAGES = [
         'zip_excel' => 'ZIP comprimido (PDFs) + Libro Excel (.xlsx)',
@@ -1108,6 +1108,18 @@ class InvoiceExportService
             return $valid;
         }
 
+        $savedRecipients = $company->monthlyInvoiceRecipients()
+            ->where('active', true)
+            ->orderBy('id')
+            ->pluck('email')
+            ->filter(static fn (mixed $e): bool => filter_var(trim((string) $e), FILTER_VALIDATE_EMAIL) !== false)
+            ->values()
+            ->all();
+
+        if ($savedRecipients !== []) {
+            return array_slice($savedRecipients, 0, 5);
+        }
+
         $fallback = $this->fiscalBackupService->resolveBackupRecipients($company);
         if ($fallback === []) {
             throw ValidationException::withMessages([
@@ -1137,6 +1149,18 @@ class InvoiceExportService
      *   message: string
      * }
      */
+    public function resolvedMaxAttachmentBytes(?int $override = null): int
+    {
+        if ($override !== null) {
+            return max(1, $override);
+        }
+
+        $configuredMb = (int) config('mail.invoice_export_max_attachment_mb', 12);
+        $safeMb = max(2, min(20, $configuredMb));
+
+        return $safeMb * 1024 * 1024;
+    }
+
     /**
      * @param  array<string, mixed>  $filters
      * @param  array{excel?: ?string, zip?: ?string, pdf?: ?string}|null  $prebuiltFiles
@@ -1150,7 +1174,9 @@ class InvoiceExportService
         ?string $senderNote = null,
         ?string $requestedByName = null,
         ?int $maxAttachmentBytes = null,
-        ?array $prebuiltFiles = null
+        ?array $prebuiltFiles = null,
+        int $signedLinkDays = 7,
+        int $pauseSecondsBetweenRecipients = 0
     ): array {
         if (! array_key_exists($package, self::EMAIL_PACKAGES)) {
             $package = 'zip_excel';
@@ -1253,7 +1279,8 @@ class InvoiceExportService
             }
         }
 
-        $budget = max(1, $maxAttachmentBytes ?? self::MAX_EMAIL_ATTACHMENT_BYTES);
+        $budget = $this->resolvedMaxAttachmentBytes($maxAttachmentBytes);
+        $signedLinkDays = max(1, min(30, $signedLinkDays));
         $usedAttachmentBytes = 0;
         $artifacts = [];
         $attachedCount = 0;
@@ -1262,7 +1289,7 @@ class InvoiceExportService
         foreach ($rawArtifacts as $item) {
             $signedUrl = URL::temporarySignedRoute(
                 'invoice-exports.public-download',
-                now()->addDays(7),
+                now()->addDays($signedLinkDays),
                 ['company' => $company->id, 'file' => $item['file_name']]
             );
 
@@ -1295,9 +1322,18 @@ class InvoiceExportService
             artifacts: $artifacts,
             senderNote: filled($senderNote) ? trim((string) $senderNote) : null,
             requestedByName: $requestedByName,
+            signedLinkDays: $signedLinkDays,
         );
 
-        foreach ($recipients as $recipient) {
+        $deliveredRecipients = [];
+        $failedRecipients = [];
+        $errorMessages = [];
+
+        foreach ($recipients as $index => $recipient) {
+            if ($index > 0 && $pauseSecondsBetweenRecipients > 0) {
+                sleep($pauseSecondsBetweenRecipients);
+            }
+
             $lastError = null;
             for ($attempt = 1; $attempt <= 2; $attempt++) {
                 try {
@@ -1313,58 +1349,63 @@ class InvoiceExportService
             }
 
             if ($lastError !== null) {
+                $failedRecipients[] = $recipient;
+                $errorMessages[] = "{$recipient}: {$lastError->getMessage()}";
                 Log::warning('Error enviando exportación de facturas por correo SMTP.', [
                     'company_id' => $company->id,
                     'recipient' => $recipient,
                     'package' => $package,
                     'error' => $lastError->getMessage(),
                 ]);
-
-                return [
-                    'ok' => false,
-                    'recipients' => $recipients,
-                    'package' => $package,
-                    'delivery_mode' => $deliveryMode,
-                    'total_invoices' => $summary['total_count'],
-                    'valid_invoices' => $summary['valid_count'],
-                    'voided_invoices' => $summary['voided_count'],
-                    'total_amount' => $summary['net_total'],
-                    'files' => array_map(static fn (array $a): array => [
-                        'format' => $a['format'],
-                        'label' => $a['label'],
-                        'file_name' => $a['file_name'],
-                        'size_bytes' => $a['size_bytes'],
-                        'attached' => $a['attached'],
-                        'signed_url' => $a['signed_url'],
-                    ], $artifacts),
-                    'message' => 'No se pudo enviar el correo por SMTP: '.$lastError->getMessage(),
-                ];
+            } else {
+                $deliveredRecipients[] = $recipient;
             }
+        }
+
+        $serializedFiles = array_map(static fn (array $a): array => [
+            'format' => $a['format'],
+            'label' => $a['label'],
+            'file_name' => $a['file_name'],
+            'size_bytes' => $a['size_bytes'],
+            'attached' => $a['attached'],
+            'signed_url' => $a['signed_url'],
+        ], $artifacts);
+
+        if ($failedRecipients !== []) {
+            return [
+                'ok' => false,
+                'recipients' => $recipients,
+                'delivered_recipients' => $deliveredRecipients,
+                'failed_recipients' => $failedRecipients,
+                'package' => $package,
+                'delivery_mode' => $deliveryMode,
+                'total_invoices' => $summary['total_count'],
+                'valid_invoices' => $summary['valid_count'],
+                'voided_invoices' => $summary['voided_count'],
+                'total_amount' => $summary['net_total'],
+                'files' => $serializedFiles,
+                'message' => 'No se pudo enviar el correo por SMTP: '.implode(' | ', $errorMessages),
+            ];
         }
 
         $modeDescription = match ($deliveryMode) {
             'attachment' => 'archivos adjuntos directos',
-            'signed_link' => 'enlaces seguros válidos 7 días',
-            default => 'adjuntos directos + enlace seguro 7 días',
+            'signed_link' => "enlaces seguros válidos {$signedLinkDays} días",
+            default => "adjuntos directos + enlace seguro {$signedLinkDays} días",
         };
 
         return [
             'ok' => true,
             'recipients' => $recipients,
+            'delivered_recipients' => $deliveredRecipients,
+            'failed_recipients' => [],
             'package' => $package,
             'delivery_mode' => $deliveryMode,
             'total_invoices' => $summary['total_count'],
             'valid_invoices' => $summary['valid_count'],
             'voided_invoices' => $summary['voided_count'],
             'total_amount' => $summary['net_total'],
-            'files' => array_map(static fn (array $a): array => [
-                'format' => $a['format'],
-                'label' => $a['label'],
-                'file_name' => $a['file_name'],
-                'size_bytes' => $a['size_bytes'],
-                'attached' => $a['attached'],
-                'signed_url' => $a['signed_url'],
-            ], $artifacts),
+            'files' => $serializedFiles,
             'message' => sprintf(
                 'Correo enviado (%d factura%s · %s · %s) a: %s.',
                 $summary['total_count'],
@@ -1835,7 +1876,7 @@ class InvoiceExportService
 
         $directory = "invoice-exports/company_{$company->id}";
         Storage::disk('local')->makeDirectory($directory);
-        $this->pruneOldExports($directory, 192); // Conservar 8 días para cubrir enlaces firmados de 7 días por correo
+        $this->pruneOldExports($directory, 384); // Conservar 16 días para cubrir enlaces firmados de hasta 15 días por correo mensual
 
         $fileName = "facturas-vendidas-{$rncDigits}-{$periodSlug}-{$stamp}.{$extension}";
         $relativePath = "{$directory}/{$fileName}";

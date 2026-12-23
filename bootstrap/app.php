@@ -25,7 +25,11 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->command('inventory:alerts')->hourly()->withoutOverlapping();
         $schedule->command('payments:expire-orders')->hourly()->withoutOverlapping();
         $schedule->command('ecf:sync-pending')->everyTenMinutes()->withoutOverlapping();
-        $schedule->command('backups:send-monthly')->monthlyOn(1, '03:00')->withoutOverlapping();
+        $schedule->command('invoices:send-monthly-exports')
+            ->cron('*/15 1-4 1 * *')
+            ->timezone('America/Santo_Domingo')
+            ->between('01:00', '04:55')
+            ->withoutOverlapping(240);
     })
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->trustHosts(at: function (): array {

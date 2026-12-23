@@ -338,9 +338,9 @@
                     <div>
                         <p class="text-[11px] font-black uppercase tracking-widest text-indigo-600">Envío directo por correo electrónico</p>
                         <h3 class="mt-0.5 text-base font-black text-slate-900">Enviar paquete contable al correo del contable</h3>
-                        <p class="mt-0.5 text-xs text-slate-500">Envía el archivo comprimido (ZIP) junto con el libro Excel (<code>.xlsx</code>) y/o el PDF consolidado desde el correo oficial del sistema. Adjunta directo hasta 8 MB y genera automáticamente enlace seguro válido por 7 días para archivos grandes (ej. +1,500 facturas).</p>
+                        <p class="mt-0.5 text-xs text-slate-500">Envía el archivo comprimido (ZIP) junto con el libro Excel (<code>.xlsx</code>) y/o el PDF consolidado desde el correo oficial del sistema (<code>{{ $officialSenderEmail ?? config('mail.from.address') }}</code>). Adjunta directo hasta {{ (int) config('mail.invoice_export_max_attachment_mb', 12) }} MB y genera automáticamente enlace seguro para archivos grandes.</p>
                     </div>
-                    <span class="w-fit rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-bold text-indigo-700 border border-indigo-200">SMTP Oficial</span>
+                    <span class="w-fit rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-bold text-indigo-700 border border-indigo-200">{{ $officialSenderEmail ?? config('mail.from.address') }}</span>
                 </div>
 
                 <div class="grid gap-3 md:grid-cols-12 items-end">
@@ -376,9 +376,15 @@
                         >
                     </label>
                     <div class="flex flex-wrap items-center justify-between gap-3 md:col-span-12 pt-1">
-                        <p class="text-[11px] text-slate-500">
-                            Puede ingresar hasta 5 correos separados por coma (<code>,</code>). Si lo deja vacío, se usará el correo de respaldo configurado en Empresa.
-                        </p>
+                        <div class="space-y-1.5">
+                            <label class="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-indigo-900">
+                                <input type="checkbox" name="save_recipients" value="1" checked data-export-save-recipients class="h-4 w-4 rounded accent-indigo-600">
+                                <span>Guardar automáticamente estos correos para el envío mensual (Día 1 · 01:00–05:00 AM)</span>
+                            </label>
+                            <p class="text-[11px] text-slate-500">
+                                Puede ingresar hasta 5 correos separados por coma (<code>,</code>). Si lo deja vacío, se usarán los correos guardados abajo.
+                            </p>
+                        </div>
                         <div class="flex flex-wrap gap-2">
                             <button
                                 type="button"
@@ -416,6 +422,188 @@
             </a>
             <div data-export-files-list class="hidden space-y-1.5 pt-1 text-xs"></div>
         </div>
+    </section>
+
+    {{-- Automatización Mensual: Día 1 de cada mes entre 01:00 AM y 05:00 AM --}}
+    <section class="rounded-3xl border border-emerald-200 bg-white p-6 shadow-sm space-y-5" aria-label="Envío automático mensual de facturas">
+        <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between border-b border-slate-100 pb-4">
+            <div>
+                <p class="text-[11px] font-black uppercase tracking-widest text-emerald-700">Automatización mensual programada</p>
+                <h2 class="mt-0.5 text-lg font-black text-slate-900">Envío automático el Día 1 de cada mes (01:00 AM – 05:00 AM)</h2>
+                <p class="mt-1 text-xs text-slate-600">
+                    Todos los días <strong>1 de cada mes</strong> en horario nocturno (<strong>01:00 AM a 05:00 AM</strong> hora RD), el sistema compila automáticamente todas las facturas del mes calendario anterior y las envía con archivo adjunto desde <code>{{ $officialSenderEmail ?? config('mail.from.address') }}</code> a todos los correos guardados activos.
+                </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                @if($company->monthly_auto_send_enabled ?? true)
+                    <span class="rounded-full bg-emerald-100 px-3 py-1 text-xs font-black text-emerald-800 border border-emerald-200">Activo · Día 1 (01:00–05:00 AM)</span>
+                @else
+                    <span class="rounded-full bg-slate-100 px-3 py-1 text-xs font-black text-slate-600 border border-slate-200">Pausado</span>
+                @endif
+            </div>
+        </div>
+
+        <div class="grid gap-6 lg:grid-cols-12">
+            {{-- Columna izquierda: Configuración del envío automático --}}
+            <form method="post" action="{{ route('invoice-exports.schedule.update') }}" class="lg:col-span-5 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-3.5">
+                @csrf
+                <div class="flex items-center justify-between gap-2">
+                    <h3 class="text-sm font-black text-slate-900">Preferencias del envío automático</h3>
+                    <span class="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-slate-600 border border-slate-200">01:00 – 05:00 AM</span>
+                </div>
+
+                <label class="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-white p-3 text-xs font-semibold text-slate-700 cursor-pointer">
+                    <input type="checkbox" name="monthly_auto_send_enabled" value="1" @checked(old('monthly_auto_send_enabled', $company->monthly_auto_send_enabled ?? true)) class="mt-0.5 h-4 w-4 rounded accent-emerald-600">
+                    <span>Activar envío automático el día 1 de cada mes con el cierre completo del mes anterior</span>
+                </label>
+
+                <label class="block text-xs font-bold text-slate-700">
+                    Archivo adjunto predeterminado
+                    <select name="monthly_auto_send_package" class="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold">
+                        @foreach($emailPackages as $pkgKey => $pkgLabel)
+                            <option value="{{ $pkgKey }}" @selected(old('monthly_auto_send_package', $company->monthly_auto_send_package ?: 'zip_excel') === $pkgKey)>{{ $pkgLabel }}</option>
+                        @endforeach
+                    </select>
+                </label>
+
+                <label class="block text-xs font-bold text-slate-700">
+                    Nota fija opcional en el correo mensual
+                    <input type="text" name="monthly_auto_send_note" value="{{ old('monthly_auto_send_note', $company->monthly_auto_send_note) }}" maxlength="400" placeholder="Ej. Cierre mensual automático de facturas Peguero Gas" class="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs">
+                </label>
+
+                <button type="submit" class="w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-black text-white shadow-sm hover:bg-emerald-700 transition">
+                    Guardar configuración automática
+                </button>
+            </form>
+
+            {{-- Columna derecha: Correos guardados que recibirán el envío todos los meses --}}
+            <div class="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-4 space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-sm font-black text-slate-900">Correos guardados para envío mensual ({{ $savedRecipients->where('active', true)->count() }} activo{{ $savedRecipients->where('active', true)->count() === 1 ? '' : 's' }})</h3>
+                        <p class="text-[11px] text-slate-500">Cada correo al que envíe facturas arriba se guarda aquí automáticamente. También puede agregar, pausar o eliminar correos.</p>
+                    </div>
+                </div>
+
+                <form method="post" action="{{ route('invoice-exports.recipients.store') }}" class="grid gap-2.5 sm:grid-cols-12 items-end">
+                    @csrf
+                    <label class="text-xs font-bold text-slate-700 sm:col-span-6">
+                        Agregar correo(s)
+                        <input type="text" name="email" value="{{ old('email') }}" required placeholder="contabilidad@peguerogas.com" class="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold">
+                    </label>
+                    <label class="text-xs font-bold text-slate-700 sm:col-span-4">
+                        Etiqueta (opcional)
+                        <input type="text" name="label" value="{{ old('label') }}" maxlength="100" placeholder="Ej. Contabilidad" class="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs">
+                    </label>
+                    <div class="sm:col-span-2">
+                        <button type="submit" class="w-full rounded-xl bg-slate-900 px-3 py-2 text-xs font-black text-white hover:bg-slate-800 transition">
+                            Guardar
+                        </button>
+                    </div>
+                </form>
+
+                @if($errors->has('recipient_add'))
+                    <p class="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700">{{ $errors->first('recipient_add') }}</p>
+                @endif
+
+                @if($savedRecipients->isEmpty())
+                    <div class="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-center text-xs text-slate-500">
+                        Todavía no hay correos guardados explícitamente. Agregue uno arriba o envíe un paquete por correo para guardarlo automáticamente.
+                    </div>
+                @else
+                    <div class="divide-y divide-slate-100 rounded-xl border border-slate-200 overflow-hidden">
+                        @foreach($savedRecipients as $rec)
+                            <div class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 {{ $rec->active ? 'bg-white' : 'bg-slate-50/80 opacity-75' }}">
+                                <div class="min-w-0">
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <span class="font-mono text-xs font-bold text-slate-900 break-all">{{ $rec->email }}</span>
+                                        @if($rec->label)
+                                            <span class="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">{{ $rec->label }}</span>
+                                        @endif
+                                        @if($rec->active)
+                                            <span class="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-800">Activo</span>
+                                        @else
+                                            <span class="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-black text-amber-800">Pausado</span>
+                                        @endif
+                                    </div>
+                                    <p class="mt-0.5 text-[11px] text-slate-500">
+                                        @if($rec->last_sent_at)
+                                            Último envío: {{ $rec->last_sent_at->timezone('America/Santo_Domingo')->format('d/m/Y H:i') }}
+                                        @else
+                                            Programado para el próximo día 1 (01:00–05:00 AM)
+                                        @endif
+                                    </p>
+                                </div>
+                                <div class="flex items-center gap-1.5">
+                                    <form method="post" action="{{ route('invoice-exports.recipients.toggle', $rec) }}">
+                                        @csrf
+                                        @method('PATCH')
+                                        <button type="submit" class="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100">
+                                            {{ $rec->active ? 'Pausar' : 'Activar' }}
+                                        </button>
+                                    </form>
+                                    <form method="post" action="{{ route('invoice-exports.recipients.destroy', $rec) }}">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" class="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-700 hover:bg-red-100">
+                                            Eliminar
+                                        </button>
+                                    </form>
+                                </div>
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
+            </div>
+        </div>
+
+        @if($recentMonthlyDispatches->isNotEmpty())
+            <div class="rounded-2xl border border-slate-200 overflow-hidden">
+                <div class="border-b border-slate-100 bg-slate-50 px-4 py-2.5">
+                    <h3 class="text-xs font-black uppercase tracking-wider text-slate-600">Historial reciente de envíos automáticos mensuales</h3>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full text-xs">
+                        <thead class="bg-white text-left text-[11px] uppercase text-slate-500 border-b border-slate-100">
+                            <tr>
+                                <th class="px-4 py-2.5">Mes enviado</th>
+                                <th class="px-4 py-2.5">Estado</th>
+                                <th class="px-4 py-2.5">Facturas / Monto</th>
+                                <th class="px-4 py-2.5">Destinatarios</th>
+                                <th class="px-4 py-2.5">Fecha ejecución (RD)</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            @foreach($recentMonthlyDispatches as $log)
+                                @php
+                                    $statusTone = match($log->status) {
+                                        'sent' => 'bg-emerald-100 text-emerald-800',
+                                        'partial' => 'bg-amber-100 text-amber-800',
+                                        'failed' => 'bg-red-100 text-red-800',
+                                        default => 'bg-slate-100 text-slate-700',
+                                    };
+                                @endphp
+                                <tr>
+                                    <td class="px-4 py-2.5 font-mono font-black text-slate-900">{{ $log->period_month }}</td>
+                                    <td class="px-4 py-2.5">
+                                        <span class="rounded-full px-2.5 py-0.5 text-[10px] font-black {{ $statusTone }}">{{ $log->statusLabel() }}</span>
+                                    </td>
+                                    <td class="px-4 py-2.5 font-semibold text-slate-700">
+                                        {{ number_format($log->total_invoices) }} doc(s) · RD$ {{ number_format($log->total_amount, 2) }}
+                                    </td>
+                                    <td class="px-4 py-2.5 text-slate-600">
+                                        {{ implode(', ', (array) ($log->delivered_recipients_json ?: ($log->recipients_json ?: []))) ?: '—' }}
+                                    </td>
+                                    <td class="px-4 py-2.5 text-slate-500">
+                                        {{ ($log->sent_at ?: $log->started_at ?: $log->created_at)?->timezone('America/Santo_Domingo')->format('d/m/Y H:i') }}
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        @endif
     </section>
 
     {{-- Tabla de facturas del período con selección individual --}}
@@ -552,6 +740,7 @@
         const idsInput = form.querySelector('[data-export-ids-input]');
         const coverToggle = form.querySelector('[data-export-cover-toggle]');
         const recipientInput = form.querySelector('[data-export-recipient-email]');
+        const saveRecipientsToggle = form.querySelector('[data-export-save-recipients]');
         const emailPackageSelect = form.querySelector('[data-export-email-package]');
         const emailNoteInput = form.querySelector('[data-export-email-note]');
         const scopeLabel = page.querySelector('[data-export-scope-label]');
@@ -714,6 +903,7 @@
                 invoice_ids: getSelectedIds(),
                 include_summary_cover: coverToggle ? coverToggle.checked : true,
                 recipient_email: recipientInput?.value?.trim() || null,
+                save_recipients: saveRecipientsToggle ? saveRecipientsToggle.checked : true,
                 email_package: emailPackageSelect?.value || 'zip_excel',
                 email_note: emailNoteInput?.value?.trim() || null,
             };

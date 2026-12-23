@@ -3,11 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Models\Company;
+use App\Models\CompanyMonthlyInvoiceRecipient;
 use App\Models\Invoice;
 use App\Models\Station;
 use App\Models\User;
 use App\Services\AuditService;
 use App\Services\InvoiceExportService;
+use App\Services\MonthlyInvoiceAutoSendService;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Message;
 use Illuminate\Support\Facades\Log;
@@ -18,7 +20,7 @@ use Illuminate\Validation\ValidationException;
 
 class InvoiceExportController extends Controller
 {
-    public function index(Request $request, InvoiceExportService $exports)
+    public function index(Request $request, InvoiceExportService $exports, MonthlyInvoiceAutoSendService $autoSender)
     {
         $user = $request->user();
         $this->authorizeExport($user);
@@ -57,7 +59,16 @@ class InvoiceExportController extends Controller
         $ecfEnvLabels = InvoiceExportService::ECF_ENV_LABELS;
         $paymentMethods = InvoiceExportService::PAYMENT_METHOD_LABELS;
         $emailPackages = InvoiceExportService::EMAIL_PACKAGES;
-        $defaultRecipientEmail = $company->backup_email ?: $company->email;
+        $savedRecipients = $company->monthlyInvoiceRecipients()
+            ->orderByDesc('active')
+            ->orderBy('id')
+            ->get();
+        $recentMonthlyDispatches = $company->monthlyInvoiceDispatchLogs()
+            ->orderByDesc('period_month')
+            ->limit(6)
+            ->get();
+        $defaultRecipientEmail = $autoSender->defaultRecipientsInput($company);
+        $officialSenderEmail = (string) config('mail.from.address', 'info@peguerogas.com');
         $maxConsolidatedPdf = max(10, (int) config('app.invoice_export_pdf_max', InvoiceExportService::MAX_CONSOLIDATED_PDF_INVOICES));
 
         return view('invoice-exports.index', compact(
@@ -72,7 +83,10 @@ class InvoiceExportController extends Controller
             'isProductionEcfCompany',
             'paymentMethods',
             'emailPackages',
+            'savedRecipients',
+            'recentMonthlyDispatches',
             'defaultRecipientEmail',
+            'officialSenderEmail',
             'maxConsolidatedPdf',
         ));
     }
@@ -133,8 +147,12 @@ class InvoiceExportController extends Controller
         return $this->handleExport($request, 'excel', $exports, $audit);
     }
 
-    public function sendEmail(Request $request, InvoiceExportService $exports, AuditService $audit)
-    {
+    public function sendEmail(
+        Request $request,
+        InvoiceExportService $exports,
+        MonthlyInvoiceAutoSendService $autoSender,
+        AuditService $audit
+    ) {
         $user = $request->user();
         $this->authorizeExport($user);
 
@@ -174,11 +192,29 @@ class InvoiceExportController extends Controller
                 ],
             );
 
+            $shouldSaveRecipients = $request->boolean('save_recipients', true);
+            $savedRecipientsList = [];
+            if ($shouldSaveRecipients && ! empty($result['recipients'])) {
+                $savedModels = $autoSender->rememberRecipients(
+                    company: $company,
+                    emails: $result['recipients'],
+                    userId: $user->id,
+                    source: 'manual_send',
+                    markSentNow: (bool) $result['ok']
+                );
+                $savedRecipientsList = array_map(
+                    static fn (CompanyMonthlyInvoiceRecipient $r): string => $r->email,
+                    $savedModels
+                );
+                $result['saved_recipients'] = $savedRecipientsList;
+            }
+
             $audit->record($request, 'invoice_export_email', 'invoices', $company, [
                 'package' => $result['package'],
                 'ok' => $result['ok'],
                 'delivery_mode' => $result['delivery_mode'],
                 'recipients' => $result['recipients'],
+                'saved_for_monthly_auto' => $savedRecipientsList,
                 'date_from' => $filters['date_from'],
                 'date_to' => $filters['date_to'],
                 'selected_ids_count' => count($filters['invoice_ids']),
@@ -302,6 +338,111 @@ class InvoiceExportController extends Controller
         return response()->download($path, basename($path), [
             'Content-Type' => $exports->contentTypeForFileName($file),
         ]);
+    }
+
+    public function updateMonthlySchedule(Request $request, AuditService $audit)
+    {
+        $user = $request->user();
+        $this->authorizeExport($user);
+
+        $company = Company::findOrFail($user->company_id);
+        $data = $request->validate([
+            'monthly_auto_send_enabled' => ['nullable', 'boolean'],
+            'monthly_auto_send_package' => ['required', Rule::in(array_keys(InvoiceExportService::EMAIL_PACKAGES))],
+            'monthly_auto_send_note' => ['nullable', 'string', 'max:400'],
+        ]);
+
+        $company->forceFill([
+            'monthly_auto_send_enabled' => $request->boolean('monthly_auto_send_enabled'),
+            'monthly_auto_send_package' => (string) $data['monthly_auto_send_package'],
+            'monthly_auto_send_window_start' => MonthlyInvoiceAutoSendService::DEFAULT_WINDOW_START,
+            'monthly_auto_send_window_end' => MonthlyInvoiceAutoSendService::DEFAULT_WINDOW_END,
+            'monthly_auto_send_note' => filled($data['monthly_auto_send_note'] ?? null)
+                ? trim((string) $data['monthly_auto_send_note'])
+                : null,
+        ])->save();
+
+        $audit->record($request, 'invoice_monthly_schedule_updated', 'companies', $company, [
+            'enabled' => (bool) $company->monthly_auto_send_enabled,
+            'package' => $company->monthly_auto_send_package,
+            'window' => "{$company->monthly_auto_send_window_start}-{$company->monthly_auto_send_window_end}",
+        ]);
+
+        return back()->with('status', '✓ Configuración de envío automático mensual guardada (Día 1 · 01:00–05:00 AM).');
+    }
+
+    public function storeRecipient(
+        Request $request,
+        InvoiceExportService $exports,
+        MonthlyInvoiceAutoSendService $autoSender,
+        AuditService $audit
+    ) {
+        $user = $request->user();
+        $this->authorizeExport($user);
+
+        $company = Company::findOrFail($user->company_id);
+        $data = $request->validate([
+            'email' => ['required', 'string', 'max:500'],
+            'label' => ['nullable', 'string', 'max:100'],
+        ], [
+            'email.required' => 'Ingrese al menos un correo electrónico válido.',
+        ]);
+
+        try {
+            $parsed = $exports->parseRecipients($company, $data['email']);
+        } catch (ValidationException $e) {
+            return back()->withErrors(['recipient_add' => collect($e->errors())->flatten()->first() ?: 'Correo inválido.'])->withInput();
+        }
+
+        $saved = $autoSender->rememberRecipients(
+            company: $company,
+            emails: $parsed,
+            userId: $user->id,
+            source: 'settings',
+            markSentNow: false,
+            label: $data['label'] ?? null
+        );
+
+        $audit->record($request, 'invoice_monthly_recipient_added', 'companies', $company, [
+            'emails' => array_map(static fn (CompanyMonthlyInvoiceRecipient $r): string => $r->email, $saved),
+        ]);
+
+        return back()->with('status', '✓ Correo(s) guardado(s) para el envío automático mensual todos los días 1.');
+    }
+
+    public function toggleRecipient(Request $request, CompanyMonthlyInvoiceRecipient $recipient, AuditService $audit)
+    {
+        $user = $request->user();
+        $this->authorizeExport($user);
+        abort_unless((int) $recipient->company_id === (int) $user->company_id, 404);
+
+        $recipient->forceFill(['active' => ! $recipient->active])->save();
+
+        $audit->record($request, 'invoice_monthly_recipient_toggled', 'company_monthly_invoice_recipients', $recipient, [
+            'email' => $recipient->email,
+            'active' => (bool) $recipient->active,
+        ]);
+
+        return back()->with('status', $recipient->active
+            ? "✓ Correo {$recipient->email} activado para el envío mensual automático."
+            : "Correo {$recipient->email} pausado para el envío mensual automático.");
+    }
+
+    public function destroyRecipient(Request $request, CompanyMonthlyInvoiceRecipient $recipient, AuditService $audit)
+    {
+        $user = $request->user();
+        $this->authorizeExport($user);
+        abort_unless((int) $recipient->company_id === (int) $user->company_id, 404);
+
+        $email = $recipient->email;
+        $company = Company::findOrFail($user->company_id);
+        $recipient->delete();
+
+        $audit->record($request, 'invoice_monthly_recipient_deleted', 'companies', $company, [
+            'email' => $email,
+        ]);
+
+        return back()->with('status', "✓ Correo {$email} eliminado de la lista de envío mensual automático.");
     }
 
     public function publicSignedDownload(int $company, string $file, InvoiceExportService $exports)
@@ -479,6 +620,7 @@ class InvoiceExportController extends Controller
 
         if ($forEmail) {
             $rules['recipient_email'] = ['nullable', 'string', 'max:500'];
+            $rules['save_recipients'] = ['nullable', 'boolean'];
             $rules['email_package'] = ['nullable', Rule::in(array_keys(InvoiceExportService::EMAIL_PACKAGES))];
             $rules['email_note'] = ['nullable', 'string', 'max:400'];
             $rules['prebuilt_excel_file'] = ['nullable', 'string', 'max:180'];

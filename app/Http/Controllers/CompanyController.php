@@ -20,6 +20,7 @@ use App\Services\AuditService;
 use App\Services\EcfPayloadBuilder;
 use App\Services\EcfReconciliationService;
 use App\Services\MSellerEcfService;
+use App\Services\MonthlyInvoiceAutoSendService;
 use App\Services\RncLookupService;
 use App\Services\ZarelaFactEcfService;
 use Illuminate\Support\Facades\DB;
@@ -278,6 +279,16 @@ class CompanyController extends Controller
         } catch (Throwable $exception) {
             if (isset($stored)) Storage::disk('local')->delete($stored['path']);
             throw $exception;
+        }
+        if (filled($data['backup_email'] ?? null)) {
+            app(MonthlyInvoiceAutoSendService::class)->rememberRecipients(
+                company: $company,
+                emails: [(string) $data['backup_email']],
+                userId: $request->user()?->id,
+                source: 'company_settings',
+                markSentNow: false,
+                label: 'Correo de respaldo principal'
+            );
         }
         if (isset($stored) && $oldLogo) Storage::disk('local')->delete($oldLogo);
         $audit->record($request, 'updated', 'company', $company, [
