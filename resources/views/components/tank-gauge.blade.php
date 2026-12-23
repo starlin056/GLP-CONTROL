@@ -141,7 +141,7 @@
                         class="pointer-events-none absolute inset-x-0 z-[2] border-t-2 border-dashed border-amber-500/90"
                         aria-hidden="true"
                     >
-                        <span class="absolute right-3 -top-5 rounded bg-amber-950/85 px-1.5 py-0.5 text-[10px] font-bold text-amber-200 shadow-xs">
+                        <span class="absolute right-8 -top-5 rounded bg-amber-950/85 px-1.5 py-0.5 text-[10px] font-bold text-amber-200 shadow-xs sm:right-12">
                             Pedido {{ number_format($reorder, 0) }} gal
                         </span>
                     </div>
@@ -153,7 +153,7 @@
                         class="pointer-events-none absolute inset-x-0 z-[2] border-t-2 border-dashed border-red-500/95"
                         aria-hidden="true"
                     >
-                        <span class="absolute left-3 -top-5 rounded bg-red-950/90 px-1.5 py-0.5 text-[10px] font-bold text-red-100 shadow-xs">
+                        <span class="absolute left-10 -top-5 rounded bg-red-950/90 px-1.5 py-0.5 text-[10px] font-bold text-red-100 shadow-xs sm:left-14">
                             Reserva {{ number_format($reserve, 0) }} gal
                         </span>
                     </div>
