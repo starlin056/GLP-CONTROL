@@ -137,6 +137,11 @@
     :is(body.app-layout, body.master-layout) > [data-app-frame] {
         display: block !important;
     }
+
+    #sidebar:not(.is-open):not(.is-dragging) {
+        box-shadow: none !important;
+        visibility: hidden;
+    }
 }
 
 #sidebar.is-dragging { transition: none; }

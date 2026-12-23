@@ -132,7 +132,7 @@
             <div class="absolute bottom-0 right-[22%] h-8 w-10 rounded-b-lg bg-gradient-to-b from-slate-600 to-slate-700 shadow-sm sm:w-12" aria-hidden="true"></div>
 
             {{-- Cilindro 3D CSS puro --}}
-            <div class="tank-cylinder h-48 sm:h-52">
+            <div class="tank-cylinder h-52 sm:h-56">
                 <div data-tank-liquid class="tank-liquid {{ $liquidClass }}" aria-hidden="true"></div>
 
                 @if($isConfigured && $reorderPct > 0 && $reorderPct < 100)
@@ -141,7 +141,7 @@
                         class="pointer-events-none absolute inset-x-0 z-[2] border-t-2 border-dashed border-amber-500/90"
                         aria-hidden="true"
                     >
-                        <span class="absolute right-3 -top-5 rounded bg-amber-950/80 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+                        <span class="absolute right-3 -top-5 rounded bg-amber-950/85 px-1.5 py-0.5 text-[10px] font-bold text-amber-200 shadow-xs">
                             Pedido {{ number_format($reorder, 0) }} gal
                         </span>
                     </div>
@@ -153,19 +153,19 @@
                         class="pointer-events-none absolute inset-x-0 z-[2] border-t-2 border-dashed border-red-500/95"
                         aria-hidden="true"
                     >
-                        <span class="absolute left-3 -top-5 rounded bg-red-950/85 px-1.5 py-0.5 text-[10px] font-bold text-red-100">
+                        <span class="absolute left-3 -top-5 rounded bg-red-950/90 px-1.5 py-0.5 text-[10px] font-bold text-red-100 shadow-xs">
                             Reserva {{ number_format($reserve, 0) }} gal
                         </span>
                     </div>
                 @endif
 
-                {{-- Placa de lectura de alto contraste sobre cualquier color de líquido --}}
-                <div class="absolute inset-0 z-10 flex items-center justify-center p-4">
-                    <div class="rounded-2xl border border-white/15 bg-slate-950/75 px-5 py-3 text-center text-white shadow-lg backdrop-blur-[2px]">
+                {{-- Placa de lectura de alto contraste ubicada en zona superior-media para no tapar marcas de umbral --}}
+                <div class="absolute inset-0 z-10 flex items-start justify-center px-4 pt-3.5 sm:pt-4">
+                    <div class="rounded-2xl border border-white/15 bg-slate-950/78 px-4 py-2.5 text-center text-white shadow-lg backdrop-blur-[2px]">
                         @if($isConfigured)
-                            <p class="text-3xl font-black leading-none tracking-tight sm:text-4xl">{{ number_format($level, 1) }}%</p>
-                            <p class="mt-1 text-base font-extrabold text-slate-100 sm:text-lg">{{ number_format($current, 2) }} gal</p>
-                            <p class="mt-0.5 text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+                            <p class="text-2xl font-black leading-none tracking-tight sm:text-3xl">{{ number_format($level, 1) }}%</p>
+                            <p class="mt-1 text-sm font-extrabold text-slate-100 sm:text-base">{{ number_format($current, 2) }} gal</p>
+                            <p class="mt-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
                                 {{ number_format($saleable, 2) }} gal disponibles para vender
                             </p>
                         @else
