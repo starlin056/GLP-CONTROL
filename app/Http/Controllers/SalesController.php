@@ -54,13 +54,14 @@ class SalesController extends Controller
     {
         abort_unless($request->user()->can('sales.view'), 403);
         $station = $request->user()->station;
-        $tank = $station->tanks()->firstOrFail();
-        $inventoryGallons = (float) $inventory->theoreticalGallons($tank);
-        $availableGallons = max(0, $inventoryGallons - (float) $tank->minimum_reserve_gallons);
+        $tank = $station->tanks()->first();
+        $latestReading = $tank?->readings()->latest('measured_at')->first();
+        $tankGauge = $inventory->tankGaugeSnapshot($tank, $latestReading);
+        $inventoryGallons = (float) $tankGauge['current_gallons'];
+        $availableGallons = (float) $tankGauge['saleable_gallons'];
         $activeShift = CashShift::with('opener')->where('station_id', $station->id)->where('status', 'open')->latest('opened_at')->first();
         if (($request->user()->roleRelation?->slug ?? $request->user()->role) === 'cashier' && $activeShift?->opened_by !== $request->user()->id) $activeShift = null;
         $dispensers = Dispenser::with('tank')->where('station_id', $station->id)->where('status', 'available')->orderBy('code')->get();
-        $operators = User::where('station_id', $station->id)->where('active', true)->get()->filter(fn (User $user) => $user->can('sales.operate'))->sortBy('name')->values();
         $company = $station->company()->first() ?? $request->user()->company;
         $posTypes = ($company && $company->isElectronicIssuerInProduction() && ($company->contingency_mode ?? 'none') !== 'serie_b_15d')
             ? ['E31', 'E32', 'E44', 'E45', 'E46']
@@ -104,14 +105,16 @@ class SalesController extends Controller
             ->latest('id')
             ->limit(25)
             ->get();
+        $saleIdempotencyKey = (string) \Illuminate\Support\Str::uuid();
 
-        return view('sales.index', compact('station', 'tank', 'inventoryGallons', 'availableGallons', 'activeShift', 'dispensers', 'operators', 'documentTypes', 'sales', 'fiscalUsage', 'approvedQuotes'));
+        return view('sales.index', compact('station', 'tank', 'tankGauge', 'inventoryGallons', 'availableGallons', 'activeShift', 'dispensers', 'documentTypes', 'sales', 'fiscalUsage', 'approvedQuotes', 'saleIdempotencyKey'));
     }
 
     public function store(Request $request, SalesService $service, QuoteConversionService $conversion, QuoteWorkflowService $quotes, CustomerService $customers, AuditService $audit)
     {
         abort_unless($request->user()->can('sales.create'), 403);
         $data = $request->validate([
+            'idempotency_key' => ['nullable', 'string', 'max:100'],
             'cash_shift_id' => ['required', 'integer', 'exists:cash_shifts,id'],
             'dispenser_id' => ['required', 'integer', 'exists:dispensers,id'],
             'operator_id' => ['required', 'integer', 'exists:users,id'],

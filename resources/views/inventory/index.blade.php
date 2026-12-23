@@ -18,29 +18,34 @@
     $nearReserve = $inventoryStatus === 'low';
 @endphp
 
-<style nonce="{{ $cspNonce ?? '' }}">#inventory-tank-level { height: {{ round($level, 4) }}%; }</style>
-
-<div class="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-    <div><p class="text-xs font-bold uppercase tracking-widest text-blue-600">Existencias y conciliación</p><h1 class="mt-1 text-3xl font-black">Estado del inventario</h1><p class="mt-2 text-sm text-slate-500">Las compras recibidas, ventas y ajustes autorizados actualizan el inventario. Las lecturas manuales permiten verificar físicamente la existencia.</p></div>
-    <a href="{{ route('purchases.index') }}" class="rounded-xl bg-blue-600 px-4 py-3 text-center text-sm font-bold text-white">Registrar compra</a>
-</div>
+<x-page-header
+    eyebrow="Existencias y conciliación"
+    title="Estado del inventario"
+    description="Las compras recibidas, ventas y ajustes autorizados actualizan el inventario. Las lecturas manuales permiten verificar físicamente la existencia."
+>
+    <x-slot:actions>
+        @can('purchases.view')
+            <a href="{{ route('purchases.index') }}" class="inline-flex min-h-11 items-center justify-center rounded-xl bg-blue-600 px-4 py-2.5 text-center text-sm font-bold text-white shadow-xs transition hover:bg-blue-700">Registrar compra</a>
+        @endcan
+    </x-slot:actions>
+</x-page-header>
 
 @if (session('status'))
-    <div class="mb-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">✓ {{ session('status') }}</div>
+    <div class="mb-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800" role="status">✓ {{ session('status') }}</div>
 @endif
 @if ($errors->any())
-    <div class="mb-5 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{{ $errors->first() }}</div>
+    <div class="mb-5 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert">{{ $errors->first() }}</div>
 @endif
 
 @if($atReserve)
-    <div class="mb-5 rounded-2xl border border-red-300 bg-red-50 p-5 text-red-900"><p class="font-black">Alerta de compra: inventario en reserva mínima</p><p class="mt-1 text-sm">Quedan {{ number_format($theoreticalValue,4) }} galones y la reserva está configurada en {{ number_format($reserve,4) }}. El punto de venta no permitirá consumir este colchón; registre una compra recibida para continuar vendiendo.</p></div>
+    <div class="mb-5 rounded-2xl border border-red-300 bg-red-50 p-5 text-red-900" role="alert"><p class="font-black">Alerta de compra: {{ ($tankGauge['is_empty'] ?? false) ? 'tanque vacío' : 'reserva alcanzada' }}</p><p class="mt-1 text-sm">Quedan {{ number_format($theoreticalValue,4) }} galones y la reserva está configurada en {{ number_format($reserve,4) }}. El punto de venta no permitirá consumir este colchón; registre una compra recibida para continuar vendiendo.</p></div>
 @elseif($nearReserve)
-    <div class="mb-5 rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-900"><p class="font-black">Inventario próximo a la reserva</p><p class="mt-1 text-sm">Disponible para vender: {{ number_format($saleable,4) }} galones. Conviene programar la próxima compra.</p></div>
+    <div class="mb-5 rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-900" role="status"><p class="font-black">Reponer pronto: inventario en punto de pedido ({{ number_format($reorderPoint, 0) }} gal)</p><p class="mt-1 text-sm">Disponible para vender: {{ number_format($saleable,4) }} galones. Conviene programar la próxima compra.</p></div>
 @endif
 
 <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
     <article class="rounded-2xl border border-blue-200 bg-blue-50 p-5"><p class="text-xs font-bold uppercase text-blue-700">Inventario actual</p><p class="mt-2 text-3xl font-black text-blue-950">{{ number_format($theoreticalValue, 4) }}</p><p class="text-xs text-blue-700">Compras recibidas − ventas ± ajustes autorizados</p></article>
-    <article class="rounded-2xl border border-emerald-200 bg-emerald-50 p-5"><p class="text-xs font-bold uppercase text-emerald-700">Inventario físico</p><p class="mt-2 text-3xl font-black text-emerald-950">{{ $latestReading ? number_format($physical, 4) : 'Sin lectura' }}</p><p class="text-xs text-emerald-700">Última verificación manual</p></article>
+    <article class="rounded-2xl border border-emerald-200 bg-emerald-50 p-5"><p class="text-xs font-bold uppercase text-emerald-700">Inventario físico</p><p class="mt-2 text-3xl font-black text-emerald-950">{{ $latestReading ? number_format($physical, 4) : 'Sin lectura física' }}</p><p class="text-xs text-emerald-700">Última verificación manual</p></article>
     <article class="rounded-2xl border {{ $difference !== null && abs($difference) > 0.01 ? 'border-red-200 bg-red-50' : 'border-slate-200 bg-white' }} p-5"><p class="text-xs font-bold uppercase text-slate-500">Diferencia</p><p class="mt-2 text-3xl font-black {{ $difference !== null && $difference < 0 ? 'text-red-700' : 'text-slate-900' }}">{{ $difference !== null ? number_format($difference, 4) : 'Pendiente' }}</p><p class="text-xs text-slate-500">Lectura física menos inventario registrado</p></article>
     <article class="rounded-2xl border border-slate-200 bg-white p-5"><p class="text-xs font-bold uppercase text-slate-500">Costo promedio</p><p class="mt-2 text-3xl font-black">RD$ {{ number_format((float) $tank->average_cost_per_gallon, 4) }}</p><p class="text-xs text-slate-500">Por galón disponible</p></article>
 </div>
@@ -58,11 +63,7 @@
 </div>
 
 <div class="mt-6 grid gap-6 xl:grid-cols-[1.3fr_1fr]">
-    <section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div class="flex justify-between"><div><h2 class="text-lg font-black">{{ $tank->name }}</h2><p class="text-sm text-slate-500">{{ $tank->code }} · Capacidad operativa {{ number_format((float) $tank->operational_capacity_gallons, 0) }} gal</p></div><span class="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">Actualizado por operaciones</span></div>
-        <div class="relative mx-auto my-10 max-w-xl px-8 pb-8"><div class="absolute bottom-0 left-1/4 h-7 w-11 rounded-b-lg bg-slate-500"></div><div class="absolute bottom-0 right-1/4 h-7 w-11 rounded-b-lg bg-slate-500"></div><div class="relative h-48 overflow-hidden rounded-[6rem] border-[9px] border-slate-500 bg-gradient-to-b from-slate-200 to-slate-400 shadow-[inset_0_6px_18px_rgba(15,23,42,.28)]"><div id="inventory-tank-level" class="absolute bottom-0 left-0 right-0 bg-gradient-to-b from-emerald-300 via-emerald-500 to-emerald-800 transition-all"></div><div class="absolute inset-0 flex flex-col items-center justify-center text-white drop-shadow-lg"><span class="text-4xl font-black">{{ number_format($level, 1) }}%</span><span class="text-lg font-black">{{ number_format($theoreticalValue, 2) }} gal</span><span class="text-xs font-bold uppercase tracking-widest">inventario actual</span></div></div></div>
-        <p class="text-center text-xs text-slate-400">Estimación dinámica basada en compras, ventas y ajustes registrados.</p>
-    </section>
+    <x-tank-gauge :gauge="$tankGauge" variant="full" />
 
     <section class="rounded-2xl border border-amber-200 bg-amber-50 p-6 shadow-sm"><h2 class="text-lg font-black text-amber-950">Verificar existencia física</h2><p class="mt-1 text-sm text-amber-800">Ingrese únicamente los galones observados en el medidor. El porcentaje se calcula automáticamente.</p><form class="mt-5 space-y-4" method="post" action="{{ route('inventory.readings.store') }}">@csrf<input type="hidden" name="tank_id" value="{{ $tank->id }}"><label>Fecha y hora<input type="datetime-local" name="measured_at" value="{{ now()->format('Y-m-d\TH:i') }}" required></label><label>Galones observados<input type="number" name="volume_gallons" min="0" max="{{ $tank->operational_capacity_gallons }}" step="0.0001" placeholder="Ej. 1500.0000" required></label><label>Observación<textarea name="observation" rows="3" placeholder="Ej. Lectura tomada directamente del medidor" required></textarea></label><button class="w-full rounded-xl bg-amber-700 px-4 py-3 font-bold text-white">Guardar lectura física</button></form></section>
 </div>

@@ -11,6 +11,12 @@
         <p class="mt-3 text-sm leading-6">Compras e inventario permanecerán bloqueados hasta registrar las capacidades reales. No use valores estimados: consulte la placa del fabricante y los límites operativos aprobados.</p>
     </section>
 
+    @if(isset($tankGauge))
+        <div class="mt-5">
+            <x-tank-gauge :gauge="$tankGauge" variant="compact" />
+        </div>
+    @endif
+
     @if ($errors->any())
         <div class="mt-5 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{{ $errors->first() }}</div>
     @endif

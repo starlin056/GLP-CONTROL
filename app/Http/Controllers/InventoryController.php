@@ -24,11 +24,20 @@ class InventoryController extends Controller
     {
         $tank = Tank::with('station')->where('station_id', auth()->user()->station_id)->first();
         if (! $tank) {
-            return view('inventory.setup', ['station' => auth()->user()->station]);
+            return view('inventory.setup', [
+                'station' => auth()->user()->station,
+                'tankGauge' => $inventory->tankGaugeSnapshot(null),
+            ]);
         }
         // Respaldo para instalaciones XAMPP donde el scheduler aún no está activo.
         $alerts->sendForStation($tank->station_id);
-        return view('inventory.index', ['tank' => $tank, 'readings' => $tank->readings()->with('user')->latest('measured_at')->limit(10)->get(), 'movements' => $tank->movements()->latest()->limit(10)->get(), 'theoretical' => $inventory->theoreticalGallons($tank), 'replenishment' => $inventory->replenishmentSnapshot($tank)]);
+        $readings = $tank->readings()->with('user')->latest('measured_at')->limit(10)->get();
+        $movements = $tank->movements()->latest()->limit(10)->get();
+        $tankGauge = $inventory->tankGaugeSnapshot($tank, $readings->first());
+        $theoretical = (string) $tankGauge['current_gallons'];
+        $replenishment = $tankGauge;
+
+        return view('inventory.index', compact('tank', 'readings', 'movements', 'theoretical', 'replenishment', 'tankGauge'));
     }
 
     public function storeInitialTank(Request $request, AuditService $audit)

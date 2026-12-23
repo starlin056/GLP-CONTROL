@@ -90,7 +90,12 @@
         setStepsVisibility({ showIos: ios && !native });
     };
 
-    const baseCanShow = () => !isStandalone() && !isDismissed() && isCompactViewport();
+    const isPosCheckoutRoute = () => {
+        const path = window.location.pathname || '';
+        return path === '/sales' || path.endsWith('/sales');
+    };
+
+    const baseCanShow = () => !isStandalone() && !isDismissed() && isCompactViewport() && !isPosCheckoutRoute();
 
     const showNativeBanner = () => {
         if (!baseCanShow() || !deferredPrompt) {

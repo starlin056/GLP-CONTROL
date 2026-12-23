@@ -112,6 +112,74 @@ class InventoryService
         ];
     }
 
+    public function tankGaugeSnapshot(?Tank $tank, ?TankReading $latestReading = null): array
+    {
+        if (! $tank) {
+            return [
+                'is_configured' => false,
+                'tank_id' => null,
+                'tank_code' => null,
+                'tank_name' => 'Tanque principal',
+                'current_gallons' => 0.0,
+                'operational_capacity_gallons' => 0.0,
+                'minimum_reserve_gallons' => 0.0,
+                'reorder_point_gallons' => 0.0,
+                'saleable_gallons' => 0.0,
+                'level_percent' => 0.0,
+                'reserve_percent' => 0.0,
+                'reorder_percent' => 0.0,
+                'status' => 'unconfigured',
+                'display_status' => 'unconfigured',
+                'status_label' => 'Sin configurar',
+                'is_empty' => true,
+                'physical_gallons' => null,
+                'physical_at' => null,
+                'difference_gallons' => null,
+            ];
+        }
+
+        $snapshot = $this->replenishmentSnapshot($tank);
+        $current = (float) $snapshot['current_gallons'];
+        $capacity = (float) $snapshot['operational_capacity_gallons'];
+        $reserve = (float) $snapshot['minimum_reserve_gallons'];
+        $reorder = (float) $snapshot['reorder_point_gallons'];
+        $isEmpty = $current <= 0.00005;
+        $status = (string) $snapshot['status'];
+        $displayStatus = $isEmpty ? 'empty' : $status;
+        $statusLabel = match ($displayStatus) {
+            'empty' => 'Tanque vacío',
+            'critical' => 'Reserva alcanzada',
+            'low' => 'Reponer pronto',
+            default => 'Normal',
+        };
+        $physical = $latestReading ? (float) $latestReading->volume_gallons : null;
+        $difference = $latestReading
+            ? (float) ($latestReading->difference_gallons ?? ($physical - $current))
+            : null;
+
+        return [
+            'is_configured' => true,
+            'tank_id' => (int) $tank->id,
+            'tank_code' => $tank->code,
+            'tank_name' => $tank->name ?: 'Tanque principal',
+            'current_gallons' => $current,
+            'operational_capacity_gallons' => $capacity,
+            'minimum_reserve_gallons' => $reserve,
+            'reorder_point_gallons' => $reorder,
+            'saleable_gallons' => max(0.0, round($current - $reserve, 4)),
+            'level_percent' => (float) $snapshot['level_percent'],
+            'reserve_percent' => $capacity > 0 ? min(100.0, max(0.0, round(($reserve / $capacity) * 100, 2))) : 0.0,
+            'reorder_percent' => $capacity > 0 ? min(100.0, max(0.0, round(($reorder / $capacity) * 100, 2))) : 0.0,
+            'status' => $status,
+            'display_status' => $displayStatus,
+            'status_label' => $statusLabel,
+            'is_empty' => $isEmpty,
+            'physical_gallons' => $physical,
+            'physical_at' => $latestReading?->measured_at?->format('d/m/Y H:i'),
+            'difference_gallons' => $difference,
+        ];
+    }
+
     public function approvePurchase(InventoryPurchase $purchase, User $user, bool $allowSelfApproval = false): void
     {
         DB::transaction(function () use ($purchase, $user, $allowSelfApproval): void {

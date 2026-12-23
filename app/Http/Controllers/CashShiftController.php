@@ -37,7 +37,6 @@ class CashShiftController extends Controller
         if ($isCashier) $activeQuery->where('opened_by', $request->user()->id);
         $activeShift = $activeQuery->latest('opened_at')->first();
         if ($activeShift) {
-            $activeShift->load('readings.dispenser', 'sales');
             foreach ($activeShift->readings as $reading) {
                 $reading->live_registered_gallons = (float) $activeShift->sales
                     ->where('dispenser_id', $reading->dispenser_id)
@@ -49,7 +48,14 @@ class CashShiftController extends Controller
         $recentShifts = $recentQuery->latest('opened_at')->limit(12)->get();
         $todaySales = Sale::where('station_id', $station->id)->whereDate('sold_at', today())->where('status', 'completed');
         if ($isCashier) $todaySales->where('cashier_id', $request->user()->id);
-        $today = ['count' => (clone $todaySales)->count(), 'gallons' => (float) (clone $todaySales)->sum('gallons'), 'total' => (float) (clone $todaySales)->sum('total')];
+        $todayAggregate = $todaySales
+            ->selectRaw('COUNT(*) as sales_count, COALESCE(SUM(gallons), 0) as sales_gallons, COALESCE(SUM(total), 0) as sales_total')
+            ->first();
+        $today = [
+            'count' => (int) ($todayAggregate?->sales_count ?? 0),
+            'gallons' => (float) ($todayAggregate?->sales_gallons ?? 0),
+            'total' => (float) ($todayAggregate?->sales_total ?? 0),
+        ];
         $paymentTotals = collect();
         if ($activeShift) {
             $paymentTotals = $activeShift->sales->where('status', 'completed')->groupBy('payment_method')
