@@ -30,11 +30,11 @@
                 </button>
             </div>
 
-            <nav class="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-3 py-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:px-4" aria-label="Navegación Master">
+            <nav class="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-3 py-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:px-3.5" aria-label="Navegación Master">
                 @foreach(config('navigation.master_groups', []) as $group => $items)
-                    <div class="{{ $loop->first ? '' : 'mt-6' }}" role="group" aria-label="{{ $group }}">
-                        <p class="mb-2 px-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">{{ $group }}</p>
-                        <div class="space-y-1">
+                    <div class="{{ $loop->first ? '' : 'mt-5 xl:mt-4' }}" role="group" aria-label="{{ $group }}">
+                        <p class="mb-1.5 px-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">{{ $group }}</p>
+                        <div class="space-y-0.5">
                             @foreach($items as $item)
                                 @php($isActive = request()->routeIs(...$item['active']))
                                 <a
